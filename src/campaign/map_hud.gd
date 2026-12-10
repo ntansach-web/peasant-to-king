@@ -161,6 +161,10 @@ func open_settlement(id: String) -> void:
 	SettlementMenu.open(_root, id, open_party)
 
 
+func open_poi(id: String) -> void:
+	PoiMenu.open(_root, id)
+
+
 func open_party() -> void:
 	PartyPanel.open(_root)
 

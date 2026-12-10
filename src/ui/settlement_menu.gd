@@ -7,6 +7,17 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	var m := UITheme.modal(parent, s["name"], 800)
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]
+	# Nick's market-square painting behind the window (docs/concept/town_bg_v1.png)
+	var bg := TextureRect.new()
+	bg.texture = load("res://assets/ui/town_bg.webp")
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bg)
+	root.move_child(bg, 0)
+	var dim: ColorRect = root.get_child(1)
+	dim.color = Color(0, 0, 0, 0.15)
 	vb.add_child(UITheme.label("%s. %s" % [kind_name, s["blurb"]], 22))
 	var status := UITheme.label("", 24)
 	vb.add_child(status)
@@ -39,7 +50,7 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 		vb.add_child(UITheme.label("Two new recruits arrive every day.", 20, Color(0.45, 0.35, 0.3)))
 	var row2 := HBoxContainer.new()
 	vb.add_child(row2)
-	row2.add_child(UITheme.button("Party and upgrades", func(): open_party.call(), UITheme.BLUE, Vector2(300, 68)))
+	row2.add_child(UITheme.button("Army and upgrades", func(): open_party.call(), UITheme.BLUE, Vector2(300, 68)))
 	row2.add_child(UITheme.button("Leave", func():
 		GameState.save_game()
 		root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(200, 68)))

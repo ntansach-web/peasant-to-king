@@ -23,6 +23,7 @@ var stats := {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 
 # Settings (saved too)
 var battle_size := Balance.DEFAULT_BATTLE_SIZE   # 0 = Auto
+var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
 var auto_cap := 60                                # learned from real frame rates
 var fast_graphics := true
@@ -58,6 +59,7 @@ func new_game() -> void:
 	next_bandit_id = 1
 	last_spawn_day = day
 	stats = {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
+	pois_used = {}
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	encounter_grace = Balance.ENCOUNTER_GRACE
@@ -334,7 +336,7 @@ func to_data() -> Dictionary:
 		"roster": roster.to_data(), "party_pos": [party_pos.x, party_pos.y],
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
-		"stats": stats.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -345,6 +347,10 @@ func from_data(d: Dictionary) -> void:
 	hero = {"name": str(h.get("name", "You")), "level": int(h.get("level", 1)), "xp": int(h.get("xp", 0))}
 	roster = Roster.new()
 	roster.from_data(d.get("roster", {}))
+	pois_used = {}
+	var pu: Dictionary = d.get("pois_used", {})
+	for k in pu:
+		pois_used[str(k)] = float(pu[k])
 	var pp: Array = d.get("party_pos", [WorldDefs.START_POS.x, WorldDefs.START_POS.y])
 	party_pos = Vector2(pp[0], pp[1])
 	settlements.clear()
@@ -406,3 +412,64 @@ func apply_graphics(vp: Viewport) -> void:
 		return
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = 0.6 if fast_graphics else 1.0
+
+
+# ---------------------------------------------------------------- points of interest
+
+const MERCHANT_PRICES := {"swordsman": 40, "archer": 35}
+
+
+func poi_ready(id: String) -> bool:
+	var p := WorldDefs.get_poi(id)
+	if p.is_empty():
+		return false
+	if not pois_used.has(id):
+		return true
+	return p["refresh"] > 0 and day - float(pois_used[id]) >= p["refresh"]
+
+
+## Uses a point of interest. Returns a sentence describing what happened.
+func use_poi(id: String) -> String:
+	var p := WorldDefs.get_poi(id)
+	if p.is_empty() or (p["kind"] != "merchant" and not poi_ready(id)):
+		return ""
+	var msg := ""
+	match p["kind"]:
+		"chest":
+			var g := mini(40 + int(day) * 5, 150)
+			gold += g
+			msg = "You found %d gold!" % g
+		"cart":
+			var item: Dictionary = WorldDefs.LOOT_TABLE[rng.randi() % WorldDefs.LOOT_TABLE.size()]
+			var g: int = 25 + int(item["value"])
+			gold += g
+			msg = "You salvage a %s and some coins: %d gold." % [item["name"], g]
+		"shrine":
+			for s in roster.soldiers:
+				roster.add_xp(s["id"], 10)
+			add_hero_xp(15)
+			msg = "A warm glow! Every soldier gains 10 EXP and you gain 15."
+		"tower":
+			var first := not pois_used.has(id)
+			if first:
+				add_hero_xp(20)
+			var sizes: Array = []
+			for b in bandits:
+				sizes.append(str(b["size"]))
+			msg = ("You gain 20 EXP for the climb. " if first else "") + "You spot %d bandit gangs (sizes %s)." % [bandits.size(), ", ".join(sizes)]
+		"traveller":
+			roster.add("peasant", 1, rng)
+			msg = "\"Thank you! Let me join your band.\" A new peasant joins you."
+	pois_used[id] = day
+	changed.emit()
+	return msg
+
+
+func buy_from_merchant(type: String) -> bool:
+	var price: int = MERCHANT_PRICES.get(type, 999)
+	if gold < price:
+		return false
+	gold -= price
+	roster.add(type, 1, rng)
+	changed.emit()
+	return true

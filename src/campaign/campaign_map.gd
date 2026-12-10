@@ -14,6 +14,8 @@ var zoom := 0.8
 var inside_settlement := ""
 var paused := false        # true while a menu/encounter is open
 var _walk_t := 0.0
+var inside_poi := ""
+var _poi_marks := {}
 
 
 func _ready() -> void:
@@ -40,6 +42,7 @@ func _ready() -> void:
 	add_child(hud)
 	# If we start inside a settlement don't pop its menu immediately.
 	inside_settlement = _settlement_at(GameState.party_pos)
+	inside_poi = _poi_at(GameState.party_pos)
 	GameState.changed.connect(_on_state_changed)
 	_on_state_changed()
 
@@ -68,6 +71,11 @@ func _build_world() -> void:
 			"castle": WorldArt.castle(self, p)
 		WorldArt.label(self, s["name"], p + Vector3(0, 7.5 if s["kind"] != "village" else 4.5, 0), 96, Color(1.0, 0.95, 0.8))
 		i += 1
+	for p in WorldDefs.POIS:
+		var pp := Vector3(p["pos"].x, 0, p["pos"].y)
+		WorldArt.poi(self, pp, p["kind"])
+		WorldArt.label(self, WorldDefs.POI_TEXT[p["kind"]]["title"], pp + Vector3(0, 3.4, 0), 64, Color(1.0, 0.95, 0.8))
+		_poi_marks[p["id"]] = WorldArt.label(self, "!", pp + Vector3(0, 4.6, 0), 140, Color(1.0, 0.85, 0.2))
 	for h in WorldDefs.HIDEOUTS:
 		WorldArt.hideout(self, Vector3(h.x, 0, h.y))
 	# forests (avoid settlements and roads loosely)
@@ -125,6 +133,13 @@ func step(delta: float, move: Vector2) -> void:
 	GameState.advance_time(delta / Balance.DAY_SECONDS * (1.0 if moving else 0.5))
 	_step_bandits(delta)
 	_sync_bandits()
+	# points of interest
+	var poi := _poi_at(pos)
+	if poi != inside_poi:
+		inside_poi = poi
+		if poi != "" and hud:
+			hud.open_poi(poi)
+	_refresh_poi_marks()
 	# settlements
 	var here := _settlement_at(pos)
 	if here != inside_settlement:
@@ -140,6 +155,21 @@ func step(delta: float, move: Vector2) -> void:
 				else:
 					GameState.start_battle(b["id"])
 				return
+
+
+func _poi_at(pos: Vector2) -> String:
+	for p in WorldDefs.POIS:
+		if pos.distance_to(p["pos"]) < 3.2:
+			return p["id"]
+	return ""
+
+
+## A bobbing "!" over places you can use right now.
+func _refresh_poi_marks() -> void:
+	for id in _poi_marks:
+		var l: Label3D = _poi_marks[id]
+		l.visible = GameState.poi_ready(id)
+		l.position.y = 4.6 + sin(Time.get_ticks_msec() / 300.0) * 0.25
 
 
 func _settlement_at(pos: Vector2) -> String:

@@ -4,3 +4,5 @@ build/
 export_credentials.cfg
 !assets/brand/logo.webp.import
 !assets/icons/*.import
+!assets/pois/*.import
+!assets/ui/*.import

@@ -25,6 +25,35 @@ const SETTLEMENTS := [
 		"blurb": "Mushroom farmers in a damp green dell."},
 ]
 
+## Points of interest from Nick's sheet (docs/concept/map_pois_v1.png).
+## refresh: days before it can be used again (0 = always open).
+const POIS := [
+	{"id": "chest_w", "kind": "chest", "pos": Vector2(-60, 4), "refresh": 7},
+	{"id": "chest_s", "kind": "chest", "pos": Vector2(20, 44), "refresh": 7},
+	{"id": "cart", "kind": "cart", "pos": Vector2(26, 32), "refresh": 6},
+	{"id": "merchant", "kind": "merchant", "pos": Vector2(-22, 6), "refresh": 0},
+	{"id": "shrine", "kind": "shrine", "pos": Vector2(32, -22), "refresh": 3},
+	{"id": "tower", "kind": "tower", "pos": Vector2(-34, -34), "refresh": 0},
+	{"id": "traveller", "kind": "traveller", "pos": Vector2(62, 0), "refresh": 5},
+]
+
+const POI_TEXT := {
+	"chest": {"title": "Treasure Chest", "blurb": "Half buried under a rock, a chest glitters with coins."},
+	"cart": {"title": "Abandoned Cart", "blurb": "A broken cart, left behind in a hurry. Some of its goods are still here."},
+	"merchant": {"title": "Wandering Merchant", "blurb": "\"Fine fighters for hire! Only the best, friend!\" His donkey nods along."},
+	"shrine": {"title": "Old Shrine", "blurb": "A blue stone hums softly. Resting here makes everyone feel braver."},
+	"tower": {"title": "Ruined Watchtower", "blurb": "From the top you can see far across the land."},
+	"traveller": {"title": "Lost Traveller", "blurb": "A tired traveller warms up by a small fire."},
+}
+
+
+static func get_poi(id: String) -> Dictionary:
+	for p in POIS:
+		if p["id"] == id:
+			return p
+	return {}
+
+
 ## Bandit hideouts: parties spawn near these and wander around them.
 const HIDEOUTS := [Vector2(-52, -30), Vector2(48, -34), Vector2(-14, 36), Vector2(58, 42), Vector2(-58, 40)]
 

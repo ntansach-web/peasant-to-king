@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -459,6 +459,24 @@ func test_playtest_fixes() -> void:
 	b.enemy_killed = 4
 	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
 	b.free()
+
+
+func test_points_of_interest() -> void:
+	GameState.new_game()
+	var g0 := GameState.gold
+	check(GameState.poi_ready("chest_w"), "chest starts ready")
+	check(GameState.use_poi("chest_w") != "" and GameState.gold > g0, "opening a chest gives gold")
+	check(not GameState.poi_ready("chest_w"), "chest is empty until it refills")
+	GameState.day += 8
+	check(GameState.poi_ready("chest_w"), "chest refills after a week")
+	var n := GameState.roster.count()
+	GameState.use_poi("traveller")
+	check(GameState.roster.count() == n + 1, "the lost traveller joins your army")
+	GameState.gold = 100
+	check(GameState.buy_from_merchant("archer") and GameState.gold == 65, "the merchant sells an archer for 35 gold")
+	var d := GameState.to_data()
+	GameState.from_data(JSON.parse_string(JSON.stringify(d)))
+	check(GameState.pois_used.has("chest_w"), "used places are remembered in saves")
 
 
 func test_auto_battle_size() -> void:

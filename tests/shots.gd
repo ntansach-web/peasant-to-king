@@ -35,6 +35,16 @@ func _ready() -> void:
 		map.cam.look_at(Vector3(sp.x, 1.0, sp.y))
 		await _wait(5)
 		await _shot("02_place_" + k)
+	var pp: Vector2 = WorldDefs.get_poi("merchant")["pos"]
+	map.cam.position = Vector3(pp.x, 6.0, pp.y + 7.5)
+	map.cam.look_at(Vector3(pp.x, 0.8, pp.y))
+	await _wait(5)
+	await _shot("02_place_poi")
+	map.hud.open_poi("chest_s")
+	await _wait(10)
+	await _shot("02_poi_popup")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
 	map.party_node.visible = true
 	map.set_process(true)
 	map.paused = false

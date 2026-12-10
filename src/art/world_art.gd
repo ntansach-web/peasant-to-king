@@ -427,6 +427,100 @@ static func hideout(parent: Node3D, pos: Vector3) -> Node3D:
 	return n
 
 
+## Points of interest (docs/concept/map_pois_v1.png), each on a small island.
+static func poi(parent: Node3D, pos: Vector3, kind: String) -> Node3D:
+	var n := _place(parent, pos, "poi_" + kind, func(s: Node3D) -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = kind.hash()
+		_island(s, 2.4, rng)
+		_p(s, Palette.cyl(1.5, 1.6, 0.03, 12), Palette.DIRT.lightened(0.05), Vector3(0, 0.1, 0.2))
+		match kind:
+			"chest":
+				var c := Vector3(0, 0.08, 0)
+				_p(s, Palette.box(Vector3(1.3, 0.75, 0.85)), Color(0.55, 0.32, 0.18), c + Vector3(0, 0.4, 0))
+				for x in [-0.66, 0.66]:
+					_p(s, Palette.box(Vector3(0.1, 0.8, 0.9)), Palette.GOLD, c + Vector3(x, 0.4, 0))
+				_p(s, Palette.box(Vector3(1.36, 0.1, 0.9)), Palette.GOLD, c + Vector3(0, 0.78, 0))
+				_p(s, Palette.box(Vector3(1.3, 0.75, 0.15)), Color(0.55, 0.32, 0.18), c + Vector3(0, 1.1, -0.55), Vector3.ONE, Vector3(-25, 0, 0))
+				for k in 7:
+					_p(s, Palette.cyl(0.13, 0.13, 0.05, 8), Palette.GOLD, c + Vector3(rng.randf_range(-0.45, 0.45), 0.82 + rng.randf() * 0.1, rng.randf_range(-0.25, 0.25)), Vector3.ONE, Vector3(rng.randf_range(-20, 20), 0, rng.randf_range(-20, 20)))
+				_p(s, Palette.ball(1.0), Color(0.9, 0.12, 0.15), c + Vector3(0.25, 0.95, 0.05), Vector3.ONE * 0.1)
+				for k in 4:
+					_p(s, Palette.cyl(0.13, 0.13, 0.05, 8), Palette.GOLD, c + Vector3(0.9 + k * 0.08, 0.05 + k * 0.05, 0.5))
+				_rock(s, Vector3(-1.2, 0.08, 0.4), 0.45)
+				_rock(s, Vector3(1.1, 0.08, -0.6), 0.35)
+			"cart":
+				_p(s, Palette.box(Vector3(1.6, 0.45, 1.0)), Palette.WOOD, Vector3(0, 0.6, -0.1), Vector3.ONE, Vector3(0, 0, 8))
+				_p(s, Palette.box(Vector3(1.6, 0.08, 1.0)), Palette.WOOD.darkened(0.2), Vector3(0, 0.38, -0.1), Vector3.ONE, Vector3(0, 0, 8))
+				_p(s, Palette.cyl(0.42, 0.42, 0.1, 12), Palette.WOOD.darkened(0.1), Vector3(-0.3, 0.45, 0.48), Vector3.ONE, Vector3(90, 0, 0))
+				_p(s, Palette.ball(1.0), Palette.WOOD.darkened(0.35), Vector3(-0.3, 0.45, 0.55), Vector3.ONE * 0.08)
+				_p(s, Palette.box(Vector3(0.6, 0.05, 0.4)), BANNER_RED, Vector3(0.3, 0.88, -0.1), Vector3.ONE, Vector3(0, 20, 10))
+				_p(s, Palette.ball(1.0), Color(0.88, 0.80, 0.62), Vector3(1.1, 0.35, 0.4), Vector3(0.3, 0.32, 0.28))
+				_barrel(s, Vector3(1.2, 0.08, -0.4))
+				for k in 4:
+					_p(s, Palette.cyl(0.12, 0.12, 0.05, 8), Palette.GOLD, Vector3(0.5 + k * 0.12, 0.12 + (k % 2) * 0.05, 0.9))
+			"merchant":
+				for x in [-0.8, 0.8]:
+					_p(s, Palette.box(Vector3(0.08, 1.6, 0.08)), BEAM, Vector3(x, 0.85, -0.5))
+				for k in 6:
+					_p(s, Palette.box(Vector3(0.28, 0.05, 0.8)), BANNER_RED.lightened(0.15) if k % 2 == 0 else Color(0.98, 0.94, 0.88), Vector3(-0.7 + k * 0.28, 1.65, -0.3), Vector3.ONE, Vector3(-18, 0, 0))
+				_p(s, Palette.box(Vector3(1.0, 0.5, 0.5)), Color(0.80, 0.62, 0.32), Vector3(-0.2, 0.35, -0.6))
+				var guy := ChibiFactory.build("peasant", 0, false)
+				guy.position = Vector3(0.0, 0.08, 0.3)
+				guy.rotation.y = PI
+				s.add_child(guy)
+				# donkey
+				var dk := Vector3(1.2, 0.08, 0.2)
+				_p(s, Palette.capsule(0.28, 0.9), Color(0.55, 0.53, 0.56), dk + Vector3(0, 0.6, 0), Vector3.ONE, Vector3(90, 0, 0))
+				for lx in [-0.15, 0.15]:
+					for lz in [-0.3, 0.3]:
+						_p(s, Palette.cyl(0.06, 0.06, 0.45, 6), Color(0.50, 0.48, 0.50), dk + Vector3(lx, 0.25, lz))
+				_p(s, Palette.ball(1.0), Color(0.58, 0.56, 0.6), dk + Vector3(0, 0.95, 0.5), Vector3(0.22, 0.24, 0.3))
+				_p(s, Palette.ball(1.0), Color(0.92, 0.88, 0.84), dk + Vector3(0, 0.88, 0.75), Vector3(0.14, 0.12, 0.12))
+				for ex in [-0.1, 0.1]:
+					_p(s, Palette.cyl(0.0, 0.06, 0.32, 5), Color(0.55, 0.53, 0.56), dk + Vector3(ex, 1.28, 0.45), Vector3.ONE, Vector3(-10, 0, ex * 150))
+			"shrine":
+				_p(s, Palette.box(Vector3(2.0, 0.3, 1.2)), Palette.STONE, Vector3(0, 0.2, -0.2))
+				for x in [-0.7, 0.7]:
+					_p(s, Palette.box(Vector3(0.4, 1.6, 0.5)), Palette.STONE.darkened(0.05), Vector3(x, 1.1, -0.4))
+				_p(s, Palette.box(Vector3(1.9, 0.4, 0.55)), Palette.STONE.lightened(0.05), Vector3(0, 2.0, -0.4))
+				for x in [-1.15, 1.15]:
+					_p(s, Palette.box(Vector3(0.35, 0.6, 0.04)), BANNER_RED, Vector3(x, 1.4, -0.2))
+					_p(s, Palette.cyl(0.07, 0.07, 0.2, 6), Color(0.98, 0.95, 0.85), Vector3(x * 0.75, 0.45, 0.2))
+				_p(s, Palette.ball(1.0), LEAF, Vector3(-1.0, 2.1, -0.4), Vector3(0.35, 0.25, 0.3))
+				_p(s, Palette.ball(1.0), LEAF, Vector3(0.9, 0.5, 0.5), Vector3(0.3, 0.25, 0.3))
+			"tower":
+				_p(s, Palette.cyl(0.8, 0.95, 1.8, 10), Palette.STONE, Vector3(0, 0.95, -0.2))
+				for k in 5:
+					var a := TAU * k / 5.0
+					_p(s, Palette.box(Vector3(0.35, 0.3 + (k % 2) * 0.3, 0.3)), Palette.STONE.lightened(0.05), Vector3(cos(a) * 0.75, 1.95, -0.2 + sin(a) * 0.75))
+				for x in [-0.5, 0.5]:
+					_p(s, Palette.box(Vector3(0.1, 1.1, 0.1)), Palette.WOOD, Vector3(x, 2.4, -0.2))
+				_p(s, Palette.prism(Vector3(1.5, 0.6, 1.2)), Palette.WOOD.darkened(0.1), Vector3(0, 3.15, -0.2), Vector3.ONE, Vector3(0, 0, -10))
+				_p(s, Palette.box(Vector3(0.3, 0.4, 0.06)), Color(0.25, 0.22, 0.24), Vector3(0, 0.6, 0.72))
+				_flag(s, Vector3(0.9, 0.08, 0.3), 1.4)
+				_rock(s, Vector3(-1.2, 0.08, 0.6), 0.4)
+				_p(s, Palette.box(Vector3(0.5, 0.3, 0.35)), Palette.STONE, Vector3(1.1, 0.25, -0.8))
+			"traveller":
+				_p(s, Palette.prism(Vector3(1.6, 1.3, 1.4)), Color(0.93, 0.84, 0.64), Vector3(0.6, 0.73, -0.6))
+				var tr := ChibiFactory.build("peasant", 0, false)
+				tr.position = Vector3(-0.3, 0.08, 0.2)
+				tr.rotation.y = PI - 0.5
+				s.add_child(tr)
+				for k in 7:
+					var a := TAU * k / 7.0
+					_p(s, Palette.ball(1.0), Color(0.62, 0.62, 0.64), Vector3(-1.0 + cos(a) * 0.35, 0.15, 0.9 + sin(a) * 0.35), Vector3(0.12, 0.09, 0.11))
+				_p(s, Palette.box(Vector3(0.4, 0.35, 0.35)), Palette.WOOD, Vector3(1.4, 0.26, 0.3))
+				_barrel(s, Vector3(1.4, 0.08, -0.3))
+	)
+	match kind:
+		"shrine":
+			Palette.part(n, Palette.ball(1.0), Color(0.45, 0.85, 1.0), Vector3(0, 1.05, -0.3), Vector3(0.32, 0.5, 0.16), Vector3.ZERO, true)
+		"traveller":
+			Palette.part(n, Palette.cyl(0.0, 0.2, 0.45, 8), Color(1.0, 0.6, 0.15), Vector3(-1.0, 0.35, 0.9), Vector3.ONE, Vector3.ZERO, true)
+	return n
+
+
 ## Scatters round, bushy cartoon trees: a trunk plus a cloud of 3 leafy
 ## balls, all in two MultiMeshes (two draw calls for the whole forest).
 static func forest(parent: Node3D, points: Array) -> void:
