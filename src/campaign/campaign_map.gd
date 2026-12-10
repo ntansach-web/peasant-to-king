@@ -323,6 +323,14 @@ func _step_lords(delta: float) -> void:
 				if GameState.owner_of(s["id"]) == l["faction"]:
 					own.append(s["pos"])
 			var base: Vector2 = own[GameState.rng.randi() % own.size()] if not own.is_empty() else lpos
+			# at war: often ride out to raid toward the nearest enemy lord (Nick: more lord battles)
+			var foe := {}
+			for o in GameState.lords:
+				if o != l and GameState.lord_active(o) and GameState.factions_at_war(l["faction"], o["faction"]) \
+						and (foe.is_empty() or o["pos"].distance_to(lpos) < foe["pos"].distance_to(lpos)):
+					foe = o
+			if not foe.is_empty() and foe["pos"].distance_to(lpos) < 90.0 and GameState.rng.randf() < 0.6:
+				base = foe["pos"]
 			l["dest"] = base + Vector2(GameState.rng.randf_range(-14, 14), GameState.rng.randf_range(-10, 10))
 			var half := WorldDefs.MAP_HALF - Vector2(4, 4)
 			l["dest"] = Vector2(clampf(l["dest"].x, -half.x, half.x), clampf(l["dest"].y, -half.y, half.y))
@@ -340,11 +348,11 @@ func _lord_prey(l: Dictionary) -> Dictionary:
 		return {}
 	for o in GameState.lords:
 		if o != l and GameState.lord_active(o) and float(o.get("fight_until", 0.0)) <= 0.0 \
-				and GameState.factions_at_war(l["faction"], o["faction"]) and o["pos"].distance_to(lpos) < 16.0:
+				and GameState.factions_at_war(l["faction"], o["faction"]) and o["pos"].distance_to(lpos) < 30.0:
 			return {"kind": "lord", "id": o["id"], "pos": o["pos"], "name": o["name"]}
 	for b in GameState.bandits:
 		if b.get("boss", "") == "" and float(b.get("held_until", 0.0)) <= GameState.day \
-				and int(b["size"]) < int(l["size"]) and b["pos"].distance_to(lpos) < 14.0:
+				and int(b["size"]) < int(l["size"]) and b["pos"].distance_to(lpos) < 22.0:
 			return {"kind": "bandit", "id": b["id"], "pos": b["pos"], "name": "a bandit gang"}
 	return {}
 
@@ -374,6 +382,11 @@ func _sync_lords() -> void:
 		n.visible = target.distance_to(Vector3(cam.position.x, 0, cam.position.z)) < 70.0 * maxf(1.0, zoom) or GameState.day < GameState.scouted_until
 		n.visible = n.visible and GameState.lord_active(l)
 		var lbl: Label3D = n.get_node("Label")
+		var fighting_now := float(l.get("fight_until", 0.0)) > 0.0
+		lbl.modulate = Color(1.0, 0.45, 0.35) if fighting_now else Color.WHITE
+		lbl.font_size = 72 if fighting_now else 56
+		if fighting_now:
+			n.get_child(0).rotation.y = sin(Time.get_ticks_msec() / 90.0) * 0.6   # swinging away
 		lbl.text = "%s%s\n%s (%d)" % ["At war! " if GameState.at_war(l["faction"]) else ("⚔ Fighting! " if float(l.get("fight_until", 0.0)) > 0.0 else ""), l["name"], FactionDefs.short_name(l["faction"]), l["size"]]
 
 

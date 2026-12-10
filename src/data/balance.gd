@@ -12,8 +12,8 @@ const BANDIT_CHASE_SPEED := 10.0
 const BANDIT_SIGHT := 15.0
 const ENCOUNTER_RADIUS := 3.2
 const SETTLEMENT_RADIUS := 4.5
-const MAX_BANDIT_PARTIES := 14       # Nick: more bandits to fight; v0.13 map is ~3x bigger
-const BANDIT_RESPAWN_DAYS := 0.3
+const MAX_BANDIT_PARTIES := 20       # Nick asked twice for more bandits
+const BANDIT_RESPAWN_DAYS := 0.2
 const ENCOUNTER_GRACE := 3.0         # seconds of safety after menus / battles
 const BRIBE_COST := 20
 

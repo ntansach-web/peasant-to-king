@@ -483,7 +483,7 @@ func _castle_threats() -> void:
 					best_d = d
 					best = l
 		# kingdoms also fight each other for castles (slower than for yours)
-		if not best.is_empty() and rng.randf() < (0.35 if mine else 0.06):
+		if not best.is_empty() and rng.randf() < (0.35 if mine else 0.12):
 			best["target"] = sid
 			world_news.emit("%s marches on %s to take it back!" % [best["name"], s["name"]])
 
