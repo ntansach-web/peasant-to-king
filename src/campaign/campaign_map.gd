@@ -10,8 +10,7 @@ var bandit_nodes := {}     # id -> Node3D
 var cam: Camera3D
 var hud: MapHUD
 var zoom := 0.8
-var followers: Array = []
-var trail: Array = []
+
 var inside_settlement := ""
 var paused := false        # true while a menu/encounter is open
 var _walk_t := 0.0
@@ -27,9 +26,8 @@ func _ready() -> void:
 	Palette.part(party_node, Palette.box(Vector3(1.0, 0.65, 0.04)), Palette.FRIEND, Vector3(-0.3, 2.65, 0.3))
 	Palette.part(party_node, Palette.sphere(0.12), Palette.GOLD, Vector3(-0.8, 3.05, 0.3))
 	add_child(party_node)
-	party_label = WorldArt.label(party_node, "", Vector3(0, 3.6, 0), 56, Color(0.85, 0.95, 1.0))
+	party_label = WorldArt.label(party_node, "", Vector3(0, 4.2, 0), 80, Color(0.85, 0.95, 1.0))
 	party_node.position = Vector3(GameState.party_pos.x, 0, GameState.party_pos.y)
-	_rebuild_followers()
 	cam = Camera3D.new()
 	cam.fov = 45.0
 	cam.far = 300.0
@@ -121,7 +119,6 @@ func step(delta: float, move: Vector2) -> void:
 	else:
 		party_node.get_child(0).position.y = 0.0
 	party_node.position = Vector3(pos.x, 0, pos.y)
-	_step_followers(delta)
 	# time flows on the map (faster while travelling)
 	GameState.advance_time(delta / Balance.DAY_SECONDS * (1.0 if moving else 0.5))
 	_step_bandits(delta)
@@ -219,43 +216,7 @@ func _update_camera(delta: float) -> void:
 	cam.look_at(cam.position - Vector3(0, 26.0, 19.0), Vector3.UP)
 
 
-## A few of your soldiers trot behind you on the map so the army feels alive.
-func _rebuild_followers() -> void:
-	for f in followers:
-		f.queue_free()
-	followers.clear()
-	var order := GameState.roster.deployment_order()
-	for i in mini(6, order.size()):
-		var c := ChibiFactory.build(order[i]["type"], 0, false)
-		c.scale = Vector3.ONE * 1.5
-		add_child(c)
-		c.position = party_node.position + Vector3(randf_range(-2, 2), 0, randf_range(1, 3))
-		followers.append(c)
-
-
-func _step_followers(delta: float) -> void:
-	var head := party_node.position
-	if trail.is_empty() or trail[0].distance_to(head) > 0.6:
-		trail.push_front(head)
-		if trail.size() > 40:
-			trail.pop_back()
-	for i in followers.size():
-		var f: Node3D = followers[i]
-		var idx := mini(trail.size() - 1, 2 + i * 2)
-		var side := Vector3(0.9 if i % 2 == 0 else -0.9, 0, 0)
-		var goal: Vector3 = (trail[idx] if idx >= 0 else head) + side
-		var to := goal - f.position
-		var body: Node3D = f.get_node("Body")
-		if to.length() > 0.2:
-			f.position += to.limit_length(Balance.PLAYER_MAP_SPEED * 1.2 * delta)
-			f.rotation.y = lerp_angle(f.rotation.y, atan2(-to.x, -to.z), 0.25)
-			body.position.y = absf(sin(_walk_t + i)) * 0.2
-		else:
-			body.position.y = 0.0
-
-
 func _on_state_changed() -> void:
-	if followers.size() != mini(6, GameState.roster.count()):
-		_rebuild_followers()
 	if party_label:
-		party_label.text = "You + %d" % GameState.roster.count()
+		# One hero model + a troop-count badge, however big the army gets (cheap on phones).
+		party_label.text = "You + %d troops" % GameState.roster.count()
