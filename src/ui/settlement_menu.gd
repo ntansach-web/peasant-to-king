@@ -33,8 +33,10 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	row.add_child(many)
 	var refresh := func():
 		var avail := GameState.recruits_available(id)
-		status.text = "%s for hire: %d   (%d gold each)   You have %d gold" % [unit_name + "s", avail, s["recruit_cost"], GameState.gold]
-		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"]
+		status.text = "%s for hire: %d   (%d gold each)   You have %d gold\nYour army: %d of %d" % [unit_name + "s", avail, s["recruit_cost"], GameState.gold, GameState.roster.count(), GameState.party_limit()]
+		if GameState.party_room() <= 0:
+			status.text += "  (full! Level up or beat a boss to lead more)"
+		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"] or GameState.party_room() <= 0
 		many.disabled = one.disabled
 	one.pressed.connect(func():
 		if GameState.recruit(id, 1) > 0:

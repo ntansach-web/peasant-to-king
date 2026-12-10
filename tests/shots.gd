@@ -14,6 +14,10 @@ func _ready() -> void:
 	main = load("res://src/main.gd").new()
 	add_child(main)
 	await _wait(30)
+	if "tutorial" in args:
+		await _tutorial_shots()
+		get_tree().quit()
+		return
 	if "bosses" in args:
 		await _boss_shots()
 		get_tree().quit()
@@ -101,6 +105,36 @@ func _ready() -> void:
 	await _wait(150)
 	await _shot("12_sandbox_hero_close")
 	get_tree().quit()
+
+
+## A real playthrough of the guided start, driving the map like a player.
+func _tutorial_shots() -> void:
+	GameState.new_game()
+	GameState.fast_graphics = false
+	GameState.scene_requested.emit("map")
+	await _wait(20)
+	var map: CampaignMap = main.current
+	await _shot("t1_start")
+	# walk toward the town by tapping the target like a player would
+	var town: Vector2 = WorldDefs.SETTLEMENTS[0]["pos"]
+	map.hud.move_target = WorldDefs.START_POS + Vector2(-2, -3)
+	await _wait(90)
+	await _shot("t2_after_move")
+	map.hud.move_target = town
+	for i in 300:
+		await get_tree().process_frame
+		if UITheme.any_modal_open(get_tree()):
+			break
+	await _wait(10)
+	await _shot("t3_town")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+	GameState.recruit("brindleford", 99)
+	GameState.encounter_grace = 0.0
+	map.inside_settlement = "brindleford"
+	map.hud.move_target = GameState.party_pos + Vector2(8, 0)
+	await _wait(60)
+	await _shot("t4_fight_goal")
 
 
 ## Bosses and hero gear (Phase 1 chunk 3).

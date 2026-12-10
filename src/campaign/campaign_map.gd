@@ -16,6 +16,8 @@ var paused := false        # true while a menu/encounter is open
 var _walk_t := 0.0
 var inside_poi := ""
 var _poi_marks := {}
+var guide_target = null       # Vector2: the tutorial arrow points here
+var _guide: Label3D
 
 
 func _ready() -> void:
@@ -35,6 +37,9 @@ func _ready() -> void:
 	cam.make_current()
 	_update_camera(1.0)
 	_sync_bandits()
+	_guide = WorldArt.label(self, "▼", Vector3.ZERO, 260, Color(1.0, 0.85, 0.2))
+	_guide.outline_size = 24
+	_guide.visible = false
 	hud = MapHUD.new()
 	hud.map = self
 	add_child(hud)
@@ -153,6 +158,11 @@ func step(delta: float, move: Vector2) -> void:
 		if poi != "" and hud:
 			hud.open_poi(poi)
 	_refresh_poi_marks()
+	if _guide:
+		_guide.visible = guide_target != null
+		if guide_target != null:
+			var gt: Vector2 = guide_target
+			_guide.position = Vector3(gt.x, 7.5 + sin(Time.get_ticks_msec() / 220.0) * 0.6, gt.y)
 	# settlements
 	var here := _settlement_at(pos)
 	if here != inside_settlement:

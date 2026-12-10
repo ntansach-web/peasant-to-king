@@ -13,6 +13,10 @@ var _party_btn: Button
 var _hero_btn: Button
 var _toast: Label
 var _toast_t := 0.0
+var _goal: PanelContainer
+var _goal_lbl: Label
+var _goal_t := 0.0
+var _pointer: Polygon2D
 
 
 func _ready() -> void:
@@ -75,6 +79,46 @@ func _ready() -> void:
 	zoom.add_child(UITheme.button("+", func(): map.set_zoom(map.zoom - 0.2), Color(0.45, 0.4, 0.38), Vector2(76, 68)))
 	zoom.add_child(UITheme.button("-", func(): map.set_zoom(map.zoom + 0.2), Color(0.45, 0.4, 0.38), Vector2(76, 68)))
 
+	# guided first 10 minutes: the current goal, under the top bar
+	_goal = PanelContainer.new()
+	_goal.offset_left = 16
+	_goal.offset_top = 84
+	_goal.custom_minimum_size = Vector2(570, 0)
+	# off-screen pointer toward the goal (arrow at the screen edge)
+	_pointer = Polygon2D.new()
+	_pointer.polygon = PackedVector2Array([Vector2(34, 0), Vector2(-18, -24), Vector2(-8, 0), Vector2(-18, 24)])
+	_pointer.color = Color(1.0, 0.82, 0.2)
+	var outline := Line2D.new()
+	outline.points = PackedVector2Array([Vector2(34, 0), Vector2(-18, -24), Vector2(-8, 0), Vector2(-18, 24), Vector2(34, 0)])
+	outline.width = 4
+	outline.default_color = Color(0.35, 0.2, 0.05)
+	_pointer.add_child(outline)
+	_pointer.visible = false
+	_root.add_child(_pointer)
+	_root.add_child(_goal)
+	var gsb := StyleBoxFlat.new()
+	gsb.bg_color = Color(1.0, 0.95, 0.75, 0.94)
+	gsb.border_color = Color(0.85, 0.6, 0.15)
+	gsb.set_border_width_all(3)
+	gsb.set_corner_radius_all(14)
+	gsb.content_margin_left = 14
+	gsb.content_margin_right = 10
+	gsb.content_margin_top = 6
+	gsb.content_margin_bottom = 6
+	_goal.add_theme_stylebox_override("panel", gsb)
+	var grow := HBoxContainer.new()
+	_goal.add_child(grow)
+	_goal_lbl = UITheme.label("", 19)
+	_goal_lbl.custom_minimum_size.x = 430
+	_goal_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grow.add_child(_goal_lbl)
+	var skip := UITheme.button("Skip tips", func():
+		GameState.tutorial_step = Tutorial.DONE
+		_update_goal(), Color(0.6, 0.55, 0.5), Vector2(120, 48))
+	skip.add_theme_font_size_override("font_size", 17)
+	grow.add_child(skip)
+	_update_goal()
+
 	_toast = UITheme.label("", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_toast.add_theme_constant_override("outline_size", 8)
 	_toast.add_theme_color_override("font_outline_color", Color(0.1, 0.08, 0.06))
@@ -94,7 +138,7 @@ func _ready() -> void:
 	if not GameState.last_summary.is_empty():
 		GameState.last_summary = {}
 		toast("Tip: open Army to upgrade soldiers with enough EXP" if GameState.roster.ready_to_upgrade_count() > 0 else "")
-	elif GameState.stats["battles_won"] == 0 and GameState.day < 1.5 and not GameState.hint_shown:
+	elif GameState.tutorial_step == Tutorial.DONE and GameState.stats["battles_won"] == 0 and GameState.day < 1.5 and not GameState.hint_shown:
 		GameState.hint_shown = true
 		toast("Drag the joystick, tap the map, or use WASD to walk.\nVisit a town to recruit peasants, then beat the bandits!", 9.0)
 
@@ -140,9 +184,58 @@ func _process(delta: float) -> void:
 		_toast_t -= delta
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 	map.paused = UITheme.any_modal_open(get_tree())
+	_goal_t -= delta
+	if _goal_t <= 0.0:
+		_goal_t = 0.4
+		_update_goal()
+	_update_pointer()
 	if map.paused:
 		move_target = null
 		joystick.release()
+
+
+func _update_goal() -> void:
+	var was := GameState.tutorial_step
+	if Tutorial.advance() and was != Tutorial.DONE:
+		Sfx.play("coin", -6.0)
+		if GameState.tutorial_step == Tutorial.DONE:
+			toast("You've got the basics! Grow your army, find gear...\nRunt Rick shows up in about %d minutes." % maxi(1, GameState.boss_minutes_left()), 8.0)
+		else:
+			toast("Nice!", 1.5)
+	var on := GameState.tutorial_step != Tutorial.DONE
+	_goal.visible = on
+	if _toast:
+		_toast.offset_top = 170 if on else 96
+	if on:
+		_goal_lbl.text = "Goal: " + Tutorial.text(GameState.tutorial_step)
+	if map:
+		map.guide_target = Tutorial.target(GameState.tutorial_step) if on else null
+
+
+func _update_pointer() -> void:
+	_pointer.visible = false
+	if map == null or map.guide_target == null or map.paused:
+		return
+	var gt: Vector2 = map.guide_target
+	var world := Vector3(gt.x, 2.0, gt.y)
+	var vs := get_viewport().get_visible_rect().size
+	var sp := map.cam.unproject_position(world)
+	var margin := 70.0
+	var behind := map.cam.is_position_behind(world)
+	if not behind and sp.x > margin and sp.x < vs.x - margin and sp.y > 170 and sp.y < vs.y - margin:
+		return   # on screen: the bobbing arrow over it is enough
+	var center := vs / 2.0
+	var dir := (sp - center).normalized()
+	if behind:
+		dir = -dir
+	if dir == Vector2.ZERO:
+		return
+	var half := center - Vector2(margin, margin)
+	var k := minf(half.x / maxf(absf(dir.x), 0.001), half.y / maxf(absf(dir.y), 0.001))
+	_pointer.position = center + dir * k
+	_pointer.rotation = dir.angle()
+	_pointer.scale = Vector2.ONE * (1.4 + 0.15 * sin(Time.get_ticks_msec() / 150.0))
+	_pointer.visible = true
 
 
 func toast(text: String, secs := 3.0) -> void:
@@ -153,7 +246,7 @@ func toast(text: String, secs := 3.0) -> void:
 func _refresh() -> void:
 	var by_type := GameState.roster.count_by_type()
 	_gold_lbl.text = "%d  " % GameState.gold
-	_info.text = "Day %d   Troops %d  " % [int(GameState.day), GameState.roster.count()]
+	_info.text = "Day %d   Troops %d/%d  " % [int(GameState.day), GameState.roster.count(), GameState.party_limit()]
 	_lvl_lbl.text = "Lv %d" % GameState.hero["level"]
 	var ready := GameState.roster.ready_to_upgrade_count()
 	_party_btn.text = "Army (%d up!)" % ready if ready > 0 else "Army"

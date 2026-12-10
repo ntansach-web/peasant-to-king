@@ -35,7 +35,7 @@ static func open(parent: Control, id: String) -> void:
 					Sfx.play("recruit")
 					status.text = "A %s joins your army!" % TroopDefs.display_name(t)
 				else:
-					status.text = "Not enough gold.", UITheme.GREEN if t == "swordsman" else UITheme.BLUE, Vector2(0, 64)))
+					status.text = "Your army is full (level up to lead more)." if GameState.party_room() <= 0 else "Not enough gold.", UITheme.GREEN if t == "swordsman" else UITheme.BLUE, Vector2(0, 64)))
 	elif GameState.poi_ready(id):
 		var act := UITheme.button(ACTION[p["kind"]], func(): pass, UITheme.GREEN, Vector2(0, 64))
 		act.pressed.connect(func():

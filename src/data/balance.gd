@@ -1,11 +1,11 @@
 class_name Balance
 ## Tunable numbers in one place so gameplay can be balanced without hunting.
 
-const START_GOLD := 120
+const START_GOLD := 60
 const START_PEASANTS := 3
 
 # Campaign map
-const DAY_SECONDS := 12.0            # real seconds per in-game day on the map
+const DAY_SECONDS := 24.0            # real seconds per in-game day on the map
 const PLAYER_MAP_SPEED := 9.0
 const BANDIT_WANDER_SPEED := 2.5   # slow, so players can catch them
 const BANDIT_CHASE_SPEED := 7.0
@@ -47,8 +47,15 @@ static func hero_xp_to_next(level: int) -> int:
 
 ## Bandit parties grow as days pass, so armies get bigger over time.
 static func bandit_party_size(day: float, rng: RandomNumberGenerator) -> int:
-	var base := 4.0 + day * 0.6
-	return clampi(int(round(base * rng.randf_range(0.8, 1.25))), 3, 100)
+	# paced to the vision targets: ~4 at the start, ~12 by Runt Rick (30 min)
+	var base := 3.0 + day * 0.3
+	return clampi(int(round(base * rng.randf_range(0.8, 1.25))), 3, 80)
+
+
+## How many soldiers the hero can lead: grows with level and with every boss
+## beaten (fame). Phase 2 adds more (castles, lords).
+static func party_limit(level: int, bosses_beaten: int) -> int:
+	return 4 + level * 2 + bosses_beaten * 5
 
 
 static func bandit_composition(size: int, rng: RandomNumberGenerator) -> Array:
@@ -73,5 +80,5 @@ static func bandit_composition(size: int, rng: RandomNumberGenerator) -> Array:
 
 
 # Hero looks: farm boy -> captain -> king (placeholder until kingship exists)
-const HERO_CAPTAIN_LEVEL := 5
-const HERO_KING_LEVEL := 10
+const HERO_CAPTAIN_LEVEL := 8    # ~2-3 hours (vision: captain at 3h)
+const HERO_KING_LEVEL := 14

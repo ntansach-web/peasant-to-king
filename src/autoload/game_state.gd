@@ -8,7 +8,7 @@ signal scene_requested(scene_name: String)
 signal boss_appeared(boss: Dictionary)
 
 const SAVE_PATH := "user://peasant_to_king_save.json"
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2   # 2 = v0.6+: gear, bosses, play time, tutorial
 
 var rng := RandomNumberGenerator.new()
 var gold := 0
@@ -31,6 +31,8 @@ var play_time := 0.0                              # seconds played (paces bosses
 var bosses_beaten: Array = []                     # boss ids, in order
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
+var tutorial_step := 99                           # guided first 10 minutes (Tutorial.STEPS); 99 = done
+var gear_opened := false                          # tutorial: has the player looked at the Hero screen
 var auto_cap := 60                                # learned from real frame rates
 var fast_graphics := true
 
@@ -67,6 +69,8 @@ func new_game() -> void:
 	stats = {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 	pois_used = {}
 	captured = []
+	tutorial_step = 0
+	gear_opened = false
 	inventory = []
 	equipped = {"weapon": "", "armour": "", "shield": ""}
 	play_time = 0.0
@@ -163,7 +167,7 @@ func recruit(settlement_id: String, n: int) -> int:
 	if s.is_empty():
 		return 0
 	var cost: int = s["recruit_cost"]
-	var can := mini(n, recruits_available(settlement_id))
+	var can := mini(mini(n, recruits_available(settlement_id)), party_room())
 	if cost > 0:
 		can = mini(can, gold / cost)
 	if can <= 0:
@@ -173,6 +177,15 @@ func recruit(settlement_id: String, n: int) -> int:
 	roster.add(s["recruit_type"], can, rng)
 	changed.emit()
 	return can
+
+
+func party_limit() -> int:
+	return Balance.party_limit(int(hero["level"]), bosses_beaten.size())
+
+
+## Free places in the army (recruiting stops at the limit).
+func party_room() -> int:
+	return maxi(0, party_limit() - roster.count())
 
 
 func upgrade_cost(soldier: Dictionary) -> int:
@@ -401,6 +414,8 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			g += int(bd["gold"])
 			if not boss_id in bosses_beaten:
 				bosses_beaten.append(boss_id)
+		elif stats["battles_won"] == 0 and inventory.is_empty() and equipped.values().all(func(v): return v == ""):
+			summary["items"].append(["iron_sword", "plank_shield", "padded_tunic"][rng.randi() % 3])   # first win: a gift to try on
 		elif rng.randf() < Balance.GEAR_DROP_CHANCE + size * 0.01:
 			summary["items"].append(ItemDefs.roll_drop(rng, luck))
 		inventory.append_array(summary["items"])
@@ -476,52 +491,65 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
 func from_data(d: Dictionary) -> void:
 	gold = int(d.get("gold", Balance.START_GOLD))
 	day = float(d.get("day", 1.0))
-	var h: Dictionary = d.get("hero", {})
+	var h: Dictionary = d.get("hero", {}) if d.get("hero") is Dictionary else {}
 	hero = {"name": str(h.get("name", "You")), "level": int(h.get("level", 1)), "xp": int(h.get("xp", 0))}
 	roster = Roster.new()
-	roster.from_data(d.get("roster", {}))
+	roster.from_data(d.get("roster", {}) if d.get("roster") is Dictionary else {})
 	captured = []
-	for c in d.get("captured", []):
-		captured.append({"id": int(c["id"]), "type": str(c["type"]), "name": str(c["name"]), "xp": int(c.get("xp", 0)), "kills": int(c.get("kills", 0))})
+	for c in _list(d, "captured"):
+		if c is Dictionary and c.has("id") and TroopDefs.DEFS.has(str(c.get("type", ""))):
+			captured.append({"id": int(c["id"]), "type": str(c["type"]), "name": str(c.get("name", "Soldier")), "xp": int(c.get("xp", 0)), "kills": int(c.get("kills", 0))})
+	for c in captured:
+		roster.next_id = maxi(roster.next_id, int(c["id"]) + 1)
+	# saves from before the guided start (v0.6 and older) skip the tutorial
+	tutorial_step = int(d.get("tutorial_step", 99))
+	gear_opened = bool(d.get("gear_opened", true))
 	inventory = []
-	for it in d.get("inventory", []):
+	for it in _list(d, "inventory"):
 		if ItemDefs.ITEMS.has(str(it)):
 			inventory.append(str(it))
 	equipped = {"weapon": "", "armour": "", "shield": ""}
-	var eq: Dictionary = d.get("equipped", {})
+	var eq: Dictionary = d.get("equipped", {}) if d.get("equipped") is Dictionary else {}
 	for slot in equipped:
 		if ItemDefs.ITEMS.has(str(eq.get(slot, ""))):
 			equipped[slot] = str(eq[slot])
 	play_time = float(d.get("play_time", 0.0))
 	bosses_beaten = []
-	for bid in d.get("bosses_beaten", []):
+	for bid in _list(d, "bosses_beaten"):
 		bosses_beaten.append(str(bid))
 	pois_used = {}
-	var pu: Dictionary = d.get("pois_used", {})
+	var pu: Dictionary = d.get("pois_used", {}) if d.get("pois_used") is Dictionary else {}
 	for k in pu:
 		pois_used[str(k)] = float(pu[k])
-	var pp: Array = d.get("party_pos", [WorldDefs.START_POS.x, WorldDefs.START_POS.y])
-	party_pos = Vector2(pp[0], pp[1])
+	party_pos = _vec(d.get("party_pos"), WorldDefs.START_POS)
 	settlements.clear()
-	var sd: Dictionary = d.get("settlements", {})
+	var sd: Dictionary = d.get("settlements", {}) if d.get("settlements") is Dictionary else {}
 	for s in WorldDefs.SETTLEMENTS:
-		var rec: int = int(sd.get(s["id"], {}).get("recruits", s["max_recruits"]))
+		var ss = sd.get(s["id"], {})
+		var rec: int = int(ss.get("recruits", s["max_recruits"])) if ss is Dictionary else s["max_recruits"]
 		settlements[s["id"]] = {"recruits": rec}
 	bandits.clear()
-	for b in d.get("bandits", []):
-		bandits.append({"id": int(b["id"]), "size": int(b["size"]), "boss": str(b.get("boss", "")),
-			"pos": Vector2(b["pos"][0], b["pos"][1]), "home": Vector2(b["home"][0], b["home"][1]),
-			"wander": Vector2(b["wander"][0], b["wander"][1])})
-	next_bandit_id = int(d.get("next_bandit_id", bandits.size() + 1))
+	for b in _list(d, "bandits"):
+		if not (b is Dictionary and b.has("id")):
+			continue
+		var bp := _vec(b.get("pos"), WorldDefs.HIDEOUTS[0])
+		var boss_id := str(b.get("boss", ""))
+		if boss_id != "" and WorldDefs.get_boss(boss_id).is_empty():
+			boss_id = ""
+		bandits.append({"id": int(b["id"]), "size": maxi(1, int(b.get("size", 5))), "boss": boss_id,
+			"pos": bp, "home": _vec(b.get("home"), bp), "wander": _vec(b.get("wander"), bp)})
+	next_bandit_id = int(d.get("next_bandit_id", 1))
+	for b in bandits:
+		next_bandit_id = maxi(next_bandit_id, int(b["id"]) + 1)
 	last_spawn_day = float(d.get("last_spawn_day", day))
-	var st: Dictionary = d.get("stats", {})
+	var st: Dictionary = d.get("stats", {}) if d.get("stats") is Dictionary else {}
 	stats = {"battles_won": int(st.get("battles_won", 0)), "battles_lost": int(st.get("battles_lost", 0)),
 		"bandits_defeated": int(st.get("bandits_defeated", 0))}
 	battle_size = int(d.get("battle_size", Balance.DEFAULT_BATTLE_SIZE))
@@ -533,7 +561,26 @@ func from_data(d: Dictionary) -> void:
 	changed.emit()
 
 
+## Save-file helpers: tolerate missing or damaged fields from old versions.
+static func _list(d: Dictionary, key: String) -> Array:
+	return d[key] if d.get(key) is Array else []
+
+
+static func _vec(v, fallback: Vector2) -> Vector2:
+	if v is Array and v.size() >= 2:
+		return Vector2(float(v[0]), float(v[1]))
+	return fallback
+
+
 func save_game(path: String = SAVE_PATH) -> bool:
+	# keep the previous good save as a backup, in case this write is cut short
+	if FileAccess.file_exists(path):
+		var old := FileAccess.get_file_as_string(path)
+		if typeof(JSON.parse_string(old)) == TYPE_DICTIONARY:
+			var bf := FileAccess.open(path + ".bak", FileAccess.WRITE)
+			if bf:
+				bf.store_string(old)
+				bf.close()
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		push_warning("Could not save: %s" % FileAccess.get_open_error())
@@ -550,8 +597,9 @@ func has_save(path: String = SAVE_PATH) -> bool:
 func load_game(path: String = SAVE_PATH) -> bool:
 	if not has_save(path):
 		return false
-	var txt := FileAccess.get_file_as_string(path)
-	var parsed = JSON.parse_string(txt)
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY and FileAccess.file_exists(path + ".bak"):
+		parsed = JSON.parse_string(FileAccess.get_file_as_string(path + ".bak"))   # damaged: use the backup
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return false
 	from_data(parsed)
@@ -561,6 +609,8 @@ func load_game(path: String = SAVE_PATH) -> bool:
 func delete_save(path: String = SAVE_PATH) -> void:
 	if has_save(path):
 		DirAccess.remove_absolute(path)
+	if FileAccess.file_exists(path + ".bak"):
+		DirAccess.remove_absolute(path + ".bak")
 
 
 func apply_graphics(vp: Viewport) -> void:
@@ -627,7 +677,7 @@ func use_poi(id: String) -> String:
 
 func buy_from_merchant(type: String) -> bool:
 	var price: int = MERCHANT_PRICES.get(type, 999)
-	if gold < price:
+	if gold < price or party_room() <= 0:
 		return false
 	gold -= price
 	roster.add(type, 1, rng)

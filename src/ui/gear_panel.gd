@@ -3,6 +3,7 @@ class_name GearPanel
 ## the bag of found items (equip or sell). Rarity colours from ItemDefs.
 
 static func open(parent: Control) -> void:
+	GameState.gear_opened = true
 	var m := UITheme.modal(parent, "Your Hero", 1120)
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]

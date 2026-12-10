@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -139,6 +139,9 @@ func test_recruit_costs_gold() -> void:
 	check(GameState.roster.count() == before + 3, "roster grew by 3")
 	check(GameState.recruits_available("brindleford") == 5, "stock reduced to 5")
 	GameState.gold = 1000
+	GameState.recruit("brindleford", 99)
+	check(GameState.roster.count() == GameState.party_limit() and GameState.recruits_available("brindleford") == 5, "recruiting stops at the army limit")
+	GameState.hero["level"] = 10
 	GameState.recruit("brindleford", 99)
 	check(GameState.recruits_available("brindleford") == 0, "cannot exceed stock")
 
@@ -459,6 +462,115 @@ func test_playtest_fixes() -> void:
 	b.enemy_killed = 4
 	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
 	b.free()
+
+
+func test_tutorial() -> void:
+	check(GameState.tutorial_step == 0 and Tutorial.text(0) != "", "a new game starts the guided tips")
+	Tutorial.advance()
+	check(GameState.tutorial_step == 0, "nothing is skipped before the player moves")
+	GameState.party_pos = WorldDefs.START_POS + Vector2(5, 0)
+	Tutorial.advance()
+	check(Tutorial.STEPS[GameState.tutorial_step] == "town" and Tutorial.target(GameState.tutorial_step) is Vector2, "next: walk to town, with an arrow")
+	GameState.recruit("brindleford", 99)
+	Tutorial.advance()
+	check(Tutorial.STEPS[GameState.tutorial_step] == "fight", "recruiting moves on to the first fight")
+	var tgt = Tutorial.target(GameState.tutorial_step)
+	check(tgt is Vector2, "the arrow points at a bandit gang")
+	var b: Dictionary = GameState.bandits[0]
+	GameState.pending_battle = {"bandit_id": b["id"]}
+	GameState.apply_battle_result({"outcome": "victory", "fallen": [], "deployed": [], "kills": {}, "enemy_killed": 4, "enemy_beaten": 4, "enemy_total": 4})
+	check(GameState.inventory.size() >= 1, "the first win always gives a piece of gear to try on")
+	Tutorial.advance()
+	check(Tutorial.STEPS[GameState.tutorial_step] == "upgrade", "then: upgrade a soldier")
+	var s: Dictionary = GameState.roster.soldiers[0]
+	s["xp"] = 99
+	GameState.gold = 500
+	GameState.upgrade_soldier(s["id"], "swordsman")
+	Tutorial.advance()
+	check(Tutorial.STEPS[GameState.tutorial_step] == "hero", "then: open the Hero screen")
+	GameState.gear_opened = true
+	Tutorial.advance()
+	check(Tutorial.STEPS[GameState.tutorial_step] == "chest" and Tutorial.target(GameState.tutorial_step) is Vector2, "then: find a chest")
+	GameState.use_poi("chest_w")
+	Tutorial.advance()
+	check(GameState.tutorial_step == Tutorial.DONE, "the tips finish after the chest")
+	# old saves skip the tips
+	var d := GameState.to_data()
+	d.erase("tutorial_step")
+	GameState.from_data(d)
+	check(GameState.tutorial_step == Tutorial.DONE, "saves from older versions don't restart the tips")
+	GameState.pending_battle = {}
+
+
+func test_save_robustness() -> void:
+	# a v0.5-style save: no gear, bosses, play time or tutorial keys
+	var old := {"version": 1, "gold": 300, "day": 12.5, "hero": {"name": "You", "level": 4, "xp": 10},
+		"roster": {"next_id": 3, "soldiers": [{"id": 1, "type": "swordsman", "name": "Bram", "xp": 5, "kills": 2}, {"id": 7, "type": "dragon_rider", "name": "Odd"}]},
+		"party_pos": [1, 2], "bandits": [{"id": 4, "size": 6, "pos": [3, 4], "home": [3, 4], "wander": [3, 4]}, {"oops": true}],
+		"settlements": {"brindleford": {"recruits": 3}}, "captured": [{"id": 2, "type": "peasant", "name": "Pip"}]}
+	var f := FileAccess.open(TEST_SAVE, FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	check(GameState.load_game(TEST_SAVE), "an old save loads")
+	check(GameState.gold == 300 and GameState.hero["level"] == 4 and GameState.roster.count() == 2, "old progress is kept")
+	check(GameState.roster.get_soldier(7)["type"] == "peasant", "unknown troop types become peasants instead of crashing")
+	check(GameState.bandits.size() == 1 and GameState.next_bandit_id >= 5, "broken bandit entries are skipped and ids stay unique")
+	check(GameState.roster.next_id >= 8, "new soldiers never reuse an old id")
+	check(GameState.equipped["weapon"] == "" and GameState.play_time == 0.0, "missing new fields get safe defaults")
+	# a damaged save falls back to the backup
+	GameState.gold = 777
+	GameState.save_game(TEST_SAVE)
+	GameState.save_game(TEST_SAVE)
+	f = FileAccess.open(TEST_SAVE, FileAccess.WRITE)
+	f.store_string("{\"gold\": 12, broken")
+	f.close()
+	GameState.gold = 1
+	check(GameState.load_game(TEST_SAVE) and GameState.gold == 777, "a damaged save loads the backup copy")
+	GameState.delete_save(TEST_SAVE)
+	check(not FileAccess.file_exists(TEST_SAVE + ".bak"), "deleting a save removes its backup too")
+
+
+## Simulates a typical player against the vision targets (docs/VISION.md):
+## first win in about 5 minutes with 3-5 troops, Runt Rick at 30 minutes with
+## an army of roughly 10-15 that can beat him. One loop = walk + fight + menus,
+## about 2 minutes of real play.
+func test_pacing() -> void:
+	var loop_min := 2.0
+	var first_win_min := -1.0
+	var troops_at_first := 0
+	var rng := _rng(3)
+	for loop in 15:
+		var town := WorldDefs.nearest_town(GameState.party_pos)
+		GameState.recruit(town["id"], 99)
+		for s in GameState.roster.soldiers.duplicate():
+			if GameState.roster.is_ready_to_upgrade(s):
+				var ups: Array = TroopDefs.upgrades_for(s["type"])
+				GameState.upgrade_soldier(s["id"], ups[rng.randi() % ups.size()])
+		GameState.advance_time(loop_min * 60.0 * 0.6 / Balance.DAY_SECONDS * 0.75)
+		var bandit := GameState.spawn_bandit_party()
+		GameState.start_battle(bandit["id"])
+		var c := GameState.make_battle_config()
+		c["no_hud"] = true
+		c["seed"] = 300 + loop
+		var b := Battle.new()
+		b.configure(c)
+		b.manual_step = true
+		b.autopilot = true
+		add_child(b)
+		run(b, 300)
+		var troops := GameState.roster.count()
+		GameState.apply_battle_result(b.make_result())
+		var won := b.outcome == "victory"
+		await finish(b)
+		if won and first_win_min < 0:
+			first_win_min = (loop + 1) * loop_min
+			troops_at_first = troops
+	var army := GameState.roster.count()
+	print("  pacing: first win ~%.0f min with %d troops; at 30 min: %d troops, hero lv %d, day %.1f" % [first_win_min, troops_at_first, army, GameState.hero["level"], GameState.day])
+	check(first_win_min > 0 and first_win_min <= 6, "the first win comes within about 5 minutes")
+	check(troops_at_first >= 3 and troops_at_first <= 12, "the first fight is a small one (%d troops)" % troops_at_first)
+	check(army >= 10 and army <= 30, "by Runt Rick (30 min) the army is around 10-15+ (%d)" % army)
+	GameState.pending_battle = {}
 
 
 func test_hero_gear() -> void:

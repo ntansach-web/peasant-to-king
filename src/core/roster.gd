@@ -124,8 +124,13 @@ func to_data() -> Dictionary:
 func from_data(d: Dictionary) -> void:
 	next_id = int(d.get("next_id", 1))
 	soldiers.clear()
-	for s in d.get("soldiers", []):
+	var list = d.get("soldiers", [])
+	for s in (list if list is Array else []):
+		if not (s is Dictionary and s.has("id")):
+			continue
+		var t := str(s.get("type", "peasant"))
 		soldiers.append({
-			"id": int(s["id"]), "type": str(s["type"]), "name": str(s["name"]),
+			"id": int(s["id"]), "type": t if TroopDefs.DEFS.has(t) else "peasant", "name": str(s.get("name", "Soldier")),
 			"xp": int(s.get("xp", 0)), "kills": int(s.get("kills", 0)),
 		})
+		next_id = maxi(next_id, int(s["id"]) + 1)
