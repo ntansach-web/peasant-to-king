@@ -128,6 +128,7 @@ func _ready() -> void:
 	_root.add_child(_toast)
 
 	GameState.changed.connect(_refresh)
+	GameState.world_news.connect(func(t: String): toast(t, 5.0))
 	GameState.boss_appeared.connect(func(bd: Dictionary):
 		Sfx.play("horn", -4.0)
 		toast("%s %s has appeared near a bandit hideout!\n\"%s\"" % [bd["name"], "★".repeat(bd["stars"]), bd["tagline"]], 7.0))
@@ -247,6 +248,8 @@ func _refresh() -> void:
 	var by_type := GameState.roster.count_by_type()
 	_gold_lbl.text = "%d  " % GameState.gold
 	_info.text = "Day %d   Troops %d/%d  " % [int(GameState.day), GameState.roster.count(), GameState.party_limit()]
+	if GameState.merc["faction"] != "":
+		_info.text += "%s merc %dd  " % [FactionDefs.short_name(GameState.merc["faction"]), GameState.merc_days_left()]
 	_lvl_lbl.text = "Lv %d" % GameState.hero["level"]
 	var ready := GameState.roster.ready_to_upgrade_count()
 	_party_btn.text = "Army (%d up!)" % ready if ready > 0 else "Army"

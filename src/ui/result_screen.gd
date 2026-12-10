@@ -59,6 +59,8 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 		tw.tween_method(func(v: float): gold_label.text = "+%d" % int(v), 0.0, float(summary["gold"]), 1.0).set_delay(0.3)
 		tw.tween_callback(func(): Sfx.play("coin"))
 
+	if summary.get("bounty", 0) > 0:
+		vb.add_child(UITheme.label("Mercenary bounty: +%d gold!" % summary["bounty"], 24, Color(0.2, 0.45, 0.2), HORIZONTAL_ALIGNMENT_CENTER))
 	if summary.get("boss", "") != "":
 		var bd := WorldDefs.get_boss(summary["boss"])
 		vb.add_child(UITheme.label("You beat %s! The whole realm is talking about it." % bd["name"], 26, Color(0.75, 0.35, 0.05), HORIZONTAL_ALIGNMENT_CENTER))

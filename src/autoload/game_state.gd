@@ -31,6 +31,8 @@ var play_time := 0.0                              # seconds played (paces bosses
 var bosses_beaten: Array = []                     # boss ids, in order
 var lords: Array = []                             # roaming lords (FactionDefs.LORDS): {id, faction, name, home, pos, dest, size, down_until}
 var war := {}                                     # faction id -> true while at war with the player
+var faction_wars: Array = []                      # ["moonthorn", "oakmere"] pairs (sorted) of kingdoms at war
+var merc := {"faction": "", "until": 0.0, "wars": []}   # mercenary contract; wars it started end with it
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
 var tutorial_step := 99                           # guided first 10 minutes (Tutorial.STEPS); 99 = done
@@ -80,6 +82,8 @@ func new_game() -> void:
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	war = {}
+	merc = {"faction": "", "until": 0.0, "wars": []}
+	faction_wars = [["moonthorn", "oakmere"], ["frostboulder", "sunwhistle"]]
 	lords = []
 	for ld in FactionDefs.LORDS:
 		var home: Vector2 = WorldDefs.get_settlement(ld["home"])["pos"]
@@ -262,6 +266,14 @@ func _check_boss_spawn() -> void:
 
 
 func _on_new_day() -> void:
+	_merc_day()
+	# kingdoms sometimes go to war or make peace with each other
+	if rng.randf() < 1.0 / 25.0:
+		var fs: Array = FactionDefs.FACTIONS.keys()
+		var a: String = fs[rng.randi() % fs.size()]
+		var b: String = fs[rng.randi() % fs.size()]
+		if a != b and not (merc["faction"] in [a, b]):
+			set_faction_war(a, b, not factions_at_war(a, b))
 	for l in lords:
 		# lords slowly refill their ranks; beaten lords come back after a few days
 		if float(l["down_until"]) > 0.0 and day >= float(l["down_until"]):
@@ -284,6 +296,81 @@ func spawn_bandit_party() -> Dictionary:
 	next_bandit_id += 1
 	bandits.append(b)
 	return b
+
+
+# ---------------------------------------------------------------- kingdoms & contracts
+
+func _pair(a: String, b: String) -> Array:
+	return [a, b] if a < b else [b, a]
+
+
+func factions_at_war(a: String, b: String) -> bool:
+	return _pair(a, b) in faction_wars
+
+
+signal world_news(text: String)
+
+
+func set_faction_war(a: String, b: String, on: bool) -> void:
+	var p := _pair(a, b)
+	if on and not p in faction_wars:
+		faction_wars.append(p)
+		world_news.emit("%s declares war on %s!" % [FactionDefs.short_name(a), FactionDefs.short_name(b)])
+	elif not on and p in faction_wars:
+		faction_wars.erase(p)
+		world_news.emit("%s and %s make peace." % [FactionDefs.short_name(a), FactionDefs.short_name(b)])
+
+
+func enemies_of(f: String) -> Array:
+	var out: Array = []
+	for p in faction_wars:
+		if p[0] == f:
+			out.append(p[1])
+		elif p[1] == f:
+			out.append(p[0])
+	return out
+
+
+const MERC_DAYS := 20.0
+
+
+func merc_wage() -> int:
+	return 8 + int(hero["level"]) * 2 + roster.count() / 2
+
+
+## Serve a kingdom for MERC_DAYS: daily pay plus bounties, and you join its wars.
+func take_contract(f: String) -> bool:
+	if merc["faction"] != "" or at_war(f) or enemies_of(f).is_empty():
+		return false
+	merc = {"faction": f, "until": day + MERC_DAYS, "wars": []}
+	for e in enemies_of(f):
+		if not at_war(e):
+			war[e] = true
+			merc["wars"].append(e)
+	changed.emit()
+	return true
+
+
+func end_contract() -> void:
+	if merc["faction"] == "":
+		return
+	for e in merc["wars"]:
+		war.erase(e)   # the kingdom you served settles your part of its wars
+	world_news.emit("Your contract with %s has ended. Thanks for your service!" % FactionDefs.short_name(merc["faction"]))
+	merc = {"faction": "", "until": 0.0, "wars": []}
+	changed.emit()
+
+
+func merc_days_left() -> int:
+	return maxi(0, int(ceil(float(merc["until"]) - day))) if merc["faction"] != "" else 0
+
+
+func _merc_day() -> void:
+	if merc["faction"] == "":
+		return
+	gold += merc_wage()
+	if day >= float(merc["until"]):
+		end_contract()
 
 
 func get_lord(id: String) -> Dictionary:
@@ -488,6 +575,10 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 		if not lord.is_empty():
 			# beating a lord: a big purse, and they limp home for a few days
 			g += 60 + int(res.get("enemy_beaten", 0)) * 6
+			if merc["faction"] != "" and lord["faction"] in enemies_of(merc["faction"]):
+				var bounty := 80 + int(res.get("enemy_beaten", 0)) * 4
+				g += bounty
+				summary["bounty"] = bounty
 			lord["down_until"] = day + 4.0
 			lord["size"] = 8
 			summary["lord"] = lord["name"]
@@ -566,7 +657,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "war": war.duplicate(), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "war": war.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -602,6 +693,19 @@ func from_data(d: Dictionary) -> void:
 		for f in wd:
 			if FactionDefs.FACTIONS.has(str(f)) and wd[f]:
 				war[str(f)] = true
+	if d.has("faction_wars"):
+		faction_wars = []
+		for p in _list(d, "faction_wars"):
+			if p is Array and p.size() == 2 and FactionDefs.FACTIONS.has(str(p[0])) and FactionDefs.FACTIONS.has(str(p[1])):
+				faction_wars.append(_pair(str(p[0]), str(p[1])))
+	else:
+		faction_wars = [["moonthorn", "oakmere"], ["frostboulder", "sunwhistle"]]
+	merc = {"faction": "", "until": 0.0, "wars": []}
+	var md = d.get("merc", {})
+	if md is Dictionary and FactionDefs.FACTIONS.has(str(md.get("faction", ""))):
+		merc = {"faction": str(md["faction"]), "until": float(md.get("until", 0.0)), "wars": []}
+		for e in (md.get("wars", []) if md.get("wars") is Array else []):
+			merc["wars"].append(str(e))
 	var saved := {}
 	for l in _list(d, "lords"):
 		if l is Dictionary and l.has("id"):

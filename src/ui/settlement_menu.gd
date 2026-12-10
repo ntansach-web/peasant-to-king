@@ -23,6 +23,21 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 		var fac := FactionDefs.get_faction(owner)
 		vb.add_child(UITheme.label("%s of the %s (ruler: %s)" % [kind_name, fac["name"], fac["ruler"]], 20, FactionDefs.color(owner).darkened(0.2)))
 	vb.add_child(UITheme.label("%s. %s" % [kind_name, s["blurb"]], 22))
+	if owner != "" and not GameState.at_war(owner):
+		var foes: Array = GameState.enemies_of(owner)
+		if GameState.merc["faction"] == owner:
+			vb.add_child(UITheme.label("You serve %s as a mercenary: %d gold a day, %d days left. Beat their enemies' lords for bounties!" % [FactionDefs.short_name(owner), GameState.merc_wage(), GameState.merc_days_left()], 20, Color(0.2, 0.45, 0.2)))
+		elif GameState.merc["faction"] == "" and not foes.is_empty():
+			var names := ", ".join(foes.map(func(f): return FactionDefs.short_name(f)))
+			var cr := HBoxContainer.new()
+			vb.add_child(cr)
+			var cl := UITheme.label("Mercenary work: fight for %s against %s for %d days. Pay: %d gold a day plus bounties for beaten lords." % [FactionDefs.short_name(owner), names, int(GameState.MERC_DAYS), GameState.merc_wage()], 20)
+			cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cr.add_child(cl)
+			cr.add_child(UITheme.button("Sign contract", func():
+				if GameState.take_contract(owner):
+					Sfx.play("coin")
+					root.queue_free(), UITheme.ACCENT, Vector2(220, 60)))
 	if GameState.at_war(owner):
 		var pr := HBoxContainer.new()
 		vb.add_child(pr)

@@ -274,6 +274,20 @@ func _step_lords(delta: float) -> void:
 		if to.length() > 0.01:
 			lpos += to.normalized() * minf(speed * delta, to.length())
 		l["pos"] = lpos
+		# lords of kingdoms at war clash when they meet: the bigger army wins
+		for o in GameState.lords:
+			if o == l or not GameState.lord_active(o) or not GameState.factions_at_war(l["faction"], o["faction"]):
+				continue
+			if o["pos"].distance_to(lpos) < 2.5:
+				var win: Dictionary = l if int(l["size"]) >= int(o["size"]) else o
+				var lose: Dictionary = o if win == l else l
+				win["size"] = maxi(6, int(win["size"]) - int(lose["size"]) / 2)
+				lose["down_until"] = GameState.day + 4.0
+				lose["size"] = 8
+				if hud and lpos.distance_to(ppos) < 40.0:
+					hud.toast("%s defeats %s in battle!" % [win["name"], lose["name"]], 3.0)
+		if not GameState.lord_active(l):
+			continue
 		for b in GameState.bandits.duplicate():
 			if b.get("boss", "") == "" and int(b["size"]) < int(l["size"]) and b["pos"].distance_to(lpos) < 2.5:
 				GameState.remove_bandit(b["id"])

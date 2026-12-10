@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_lords_and_war", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -462,6 +462,26 @@ func test_playtest_fixes() -> void:
 	b.enemy_killed = 4
 	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
 	b.free()
+
+
+func test_mercenary() -> void:
+	check(GameState.factions_at_war("oakmere", "moonthorn"), "Oakmere and Moonthorn start at war")
+	GameState.hero["level"] = 4
+	check(GameState.take_contract("oakmere"), "you can sign up as Oakmere's mercenary")
+	check(GameState.at_war("moonthorn") and not GameState.at_war("oakmere"), "you join Oakmere's war with Moonthorn")
+	check(not GameState.take_contract("sunwhistle"), "only one contract at a time")
+	var g := GameState.gold
+	GameState.advance_time(1.0)
+	check(GameState.gold >= g + GameState.merc_wage() - 1, "mercenaries get paid every day")
+	GameState.pending_battle = {"lord_id": "l_hex", "enemy_name": "x"}
+	var sum := GameState.apply_battle_result({"outcome": "victory", "fallen": [], "deployed": [], "kills": {}, "enemy_killed": 12, "enemy_beaten": 12, "enemy_total": 12})
+	check(sum.get("bounty", 0) > 0, "beating an enemy lord pays a bounty")
+	GameState.save_game(TEST_SAVE)
+	GameState.load_game(TEST_SAVE)
+	check(GameState.merc["faction"] == "oakmere" and GameState.factions_at_war("moonthorn", "oakmere"), "contracts and kingdom wars are saved")
+	GameState.advance_time(GameState.MERC_DAYS + 1)
+	check(GameState.merc["faction"] == "" and not GameState.at_war("moonthorn"), "when the contract ends, its war ends for you too")
+	GameState.pending_battle = {}
 
 
 func test_lords_and_war() -> void:
