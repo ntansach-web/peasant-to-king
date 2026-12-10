@@ -523,7 +523,15 @@ static func poi(parent: Node3D, pos: Vector3, kind: String) -> Node3D:
 
 ## Scatters round, bushy cartoon trees: a trunk plus a cloud of 3 leafy
 ## balls, all in two MultiMeshes (two draw calls for the whole forest).
-static func forest(parent: Node3D, points: Array) -> void:
+static func forest(parent: Node3D, points_in: Array, vis_end := 0.0) -> void:
+	# instances are stored around the chunk centre so visibility range culls far chunks
+	var center := Vector3.ZERO
+	if vis_end > 0.0:
+		for p in points_in:
+			center += p
+		center /= maxf(1.0, points_in.size())
+		center.y = 0.0
+	var points: Array = points_in.map(func(p): return p - center)
 	var trunk := MultiMesh.new()
 	trunk.transform_format = MultiMesh.TRANSFORM_3D
 	trunk.mesh = Palette.cyl(0.16, 0.24, 1.0, 6)
@@ -537,10 +545,11 @@ static func forest(parent: Node3D, points: Array) -> void:
 	var blob_scale := [1.0, 0.72, 0.68]
 	for i in points.size():
 		var p: Vector3 = points[i]
-		var s: float = 0.85 + fmod(absf(p.x * 13.7 + p.z * 7.3), 0.6)
-		var rot := fmod(absf(p.x * 1.3 + p.z * 2.1), TAU)
+		var w: Vector3 = p + center   # world spot keeps each tree's look stable
+		var s: float = 0.85 + fmod(absf(w.x * 13.7 + w.z * 7.3), 0.6)
+		var rot := fmod(absf(w.x * 1.3 + w.z * 2.1), TAU)
 		trunk.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * s), p + Vector3(0, 0.5 * s, 0)))
-		var g := 0.5 + fmod(absf(p.x * 3.1 + p.z * 5.7), 0.2)
+		var g := 0.5 + fmod(absf(w.x * 3.1 + w.z * 5.7), 0.2)
 		for k in 3:
 			var off: Vector3 = Basis(Vector3.UP, rot) * blobs[k] * s
 			var bs: float = blob_scale[k] * s
@@ -554,6 +563,11 @@ static func forest(parent: Node3D, points: Array) -> void:
 	ci.multimesh = crown
 	ci.material_override = _vc_mat()
 	parent.add_child(ci)
+	for mi in [ti, ci]:
+		mi.position = center
+		if vis_end > 0.0:
+			mi.visibility_range_end = vis_end
+			mi.visibility_range_end_margin = 10.0
 
 
 static func _vc_mat() -> StandardMaterial3D:

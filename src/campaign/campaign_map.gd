@@ -135,7 +135,7 @@ func _build_world() -> void:
 			chunks[key] = []
 		chunks[key].append(t)
 	for key in chunks:
-		WorldArt.forest(self, chunks[key])
+		WorldArt.forest(self, chunks[key], 140.0)
 	# snowy peaks along the north edge, a few rocky ones elsewhere
 	for x in range(-150, 160, 26):
 		WorldArt.mountain(self, Vector3(x + rng.randf_range(-6, 6), 0, -half.y - 14 + rng.randf_range(-6, 4)), rng.randf_range(12, 18))
@@ -430,7 +430,7 @@ func _sync_bandits() -> void:
 
 
 func set_zoom(z: float) -> void:
-	zoom = clampf(z, 0.6, 2.6)   # zoom out further on the big map
+	zoom = clampf(z, 0.6, 2.0 if GameState.fast_graphics else 2.6)   # Fast mode: less zoom-out keeps weak phones smooth
 
 
 func _update_camera(delta: float) -> void:
