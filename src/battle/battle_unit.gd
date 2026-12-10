@@ -22,6 +22,9 @@ var ranged := false
 var radius := 0.32
 var scale := CROWD_SCALE
 var look_level := 1         # hero outfit stage (farm boy / captain / king)
+var gear := {}              # hero equipment (ItemDefs ids), changes the look
+var is_boss := false
+var bomber := false         # throws bombs that hurt everyone near where they land
 
 var position := Vector3.ZERO
 var rotation := Vector3.ZERO
@@ -65,7 +68,9 @@ func setup(p_type: String, p_team: int, stats := {}) -> void:
 	max_hp = stats.get("hp", d["hp"])
 	hp = max_hp
 	damage = stats.get("damage", d["damage"])
-	armor = d["armor"]
+	armor = stats.get("armor", d["armor"])
+	is_boss = d.get("boss", false)
+	bomber = d.get("bomb", false)
 	attack_range = d["range"]
 	cooldown = d["cooldown"]
 	speed = d["speed"]
@@ -73,6 +78,8 @@ func setup(p_type: String, p_team: int, stats := {}) -> void:
 	is_hero = type == "hero"
 	if is_hero:
 		scale = HERO_SCALE
+	elif is_boss:
+		scale = 0.95 if type == "boss_rick" else 1.15
 	elif type == "bandit_chief":
 		scale = 1.0
 	elif type == "bandit_brute":
@@ -85,7 +92,7 @@ func setup(p_type: String, p_team: int, stats := {}) -> void:
 func make_node(parent: Node3D) -> void:
 	node = Node3D.new()
 	parent.add_child(node)
-	var model := ChibiFactory.build(type, team, true, look_level)
+	var model := ChibiFactory.build(type, team, true, look_level, gear)
 	model.scale = Vector3.ONE * scale
 	node.add_child(model)
 	_body = model.get_node("Body")
@@ -115,6 +122,10 @@ func make_node(parent: Node3D) -> void:
 	fm.render_priority = 2
 	_hp_fg.material_override = fm
 	_hp_root.add_child(_hp_fg)
+	if is_boss:
+		# name tag over the boss's head
+		var tag := WorldArt.label(_hp_root, TroopDefs.display_name(type), Vector3(0, 0.38, 0), 64, Color(1.0, 0.82, 0.3))
+		tag.no_depth_test = true
 	sync_node()
 
 
@@ -145,7 +156,7 @@ const STRIKE := 0.45
 func swing_time() -> float:
 	if ranged:
 		return 0.5
-	return 0.62 if type in ["bandit_brute", "bandit_chief"] else 0.45
+	return 0.62 if (type in ["bandit_brute", "bandit_chief"] or is_boss) else 0.45
 
 
 func play_attack() -> void:
@@ -184,7 +195,7 @@ func animate(delta: float) -> void:
 			lunge = 0.0
 		else:
 			# wind-up back over the shoulder, fast diagonal chop forward, recover
-			var heavy := 1.35 if type in ["bandit_brute", "bandit_chief"] else 1.0
+			var heavy := 1.35 if (type in ["bandit_brute", "bandit_chief"] or is_boss) else 1.0
 			if k < STRIKE:
 				var w := smoothstep(0.0, STRIKE, k)
 				arm_rx = 1.1 * heavy * w

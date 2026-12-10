@@ -49,6 +49,32 @@ const DEFS := {
 		"cooldown": 1.05, "speed": 3.5, "ranged": false, "weapon": "pike",
 		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
 	},
+	# Named bosses (WorldDefs.BOSSES). Tougher with every star; stats only.
+	"boss_rick": {
+		"name": "Runt Rick", "hp": 420, "damage": 14, "armor": 1, "range": 1.7,
+		"cooldown": 0.85, "speed": 4.2, "ranged": false, "weapon": "spiked_club", "boss": true,
+		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
+	},
+	"boss_tony": {
+		"name": "Fat Tony", "hp": 760, "damage": 18, "armor": 3, "range": 1.8,
+		"cooldown": 1.1, "speed": 3.2, "ranged": false, "weapon": "cleaver", "boss": true,
+		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
+	},
+	"boss_oat": {
+		"name": "One-Eye Oat", "hp": 1100, "damage": 24, "armor": 4, "range": 1.9,
+		"cooldown": 1.0, "speed": 3.9, "ranged": false, "weapon": "battle_axe", "boss": true,
+		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
+	},
+	"boss_molly": {
+		"name": "Mad Molly", "hp": 950, "damage": 22, "armor": 2, "range": 8.0,
+		"cooldown": 1.9, "speed": 4.1, "ranged": true, "weapon": "bomb", "boss": true, "bomb": true,
+		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
+	},
+	"boss_blackfang": {
+		"name": "Blackfang", "hp": 1900, "damage": 34, "armor": 6, "range": 2.0,
+		"cooldown": 0.95, "speed": 3.9, "ranged": false, "weapon": "greatsword", "boss": true,
+		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
+	},
 	"bandit": {
 		"name": "Bandit", "hp": 84, "damage": 7, "armor": 0, "range": 1.5,
 		"cooldown": 1.1, "speed": 3.7, "ranged": false, "weapon": "club",
@@ -76,7 +102,7 @@ const DEFS := {
 		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 1,
 	},
 	"bandit_chief": {
-		"name": "Bandit Boss", "hp": 300, "damage": 15, "armor": 2, "range": 1.8,
+		"name": "Gang Leader", "hp": 300, "damage": 15, "armor": 2, "range": 1.8,
 		"cooldown": 1.1, "speed": 3.5, "ranged": false, "weapon": "double_axe",
 		"upgrades": [], "upgrade_xp": 0, "upgrade_cost": 0, "tier": 3,
 	},

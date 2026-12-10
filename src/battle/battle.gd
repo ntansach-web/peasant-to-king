@@ -26,6 +26,7 @@ var mode := "hero"              # hero | commander | spectator
 var cam_zoom := 1.0
 var _free_focus := Vector3.ZERO
 var hero: BattleUnit
+var boss_unit: BattleUnit = null
 var hero_down := false
 var hero_kills := 0
 var defend_anchor := Vector3(0, 0, 8)
@@ -84,7 +85,11 @@ func _ready() -> void:
 		hud.battle = self
 		add_child(hud)
 		Sfx.play("horn", -4.0)
-		announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%s vs %d bandits! Fight!" % [army_label(), team_count(1)])
+		var bd := WorldDefs.get_boss(cfg.get("boss", ""))
+		if not bd.is_empty():
+			announce("%s %s: \"%s\"" % [bd["name"], "★".repeat(bd["stars"]), bd["tagline"]])
+		else:
+			announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%s vs %d bandits! Fight!" % [army_label(), team_count(1)])
 
 
 func _process(delta: float) -> void:
@@ -96,6 +101,8 @@ func _process(delta: float) -> void:
 	var n := clampi(int(ceil(d / 0.05)), 1, 3)
 	for i in n * time_scale:
 		step(d / n)
+	if not cfg.get("skirmish", false):
+		GameState.play_time += delta
 	_update_camera(delta)
 	crowd.update_all(delta, cam)
 	if elapsed > 2.0 and fps_samples.size() < 600:
@@ -148,6 +155,7 @@ func _spawn_armies() -> void:
 	if hero_cfg != null:
 		hero = _spawn("hero", 0, -1, Vector3(0, 0, _start_z()), hero_cfg)
 		hero.look_level = int(hero_cfg.get("level", 1))
+		hero.gear = hero_cfg.get("gear", {})
 		hero.make_node(self)
 		defend_anchor = hero.position
 	var friends: Array = cfg.get("friendly", [])
@@ -215,6 +223,10 @@ func _spawn(type: String, team: int, soldier_id: int, pos: Vector3, stats: Dicti
 	u.soldier_id = soldier_id
 	u.rotation.y = 0.0 if team == 0 else PI
 	units.append(u)
+	if u.is_boss:
+		# bosses get the detailed model and a name tag, like the hero
+		u.make_node(self)
+		boss_unit = u
 	if team == 0 and soldier_id >= 0:
 		deployed.append(soldier_id)
 	return u
@@ -491,7 +503,8 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 		var p := Projectile.new()
 		var dist := u.position.distance_to(t.position)
 		var miss := rng.randf() < 0.15 + 0.15 * dist / u.attack_range
-		p.setup(u, t, dmg, miss, u.type != "bandit_slinger")
+		p.setup(u, t, dmg, miss, u.type != "bandit_slinger" and not u.bomber)
+		p.is_bomb = u.bomber
 		projectiles.append(p)
 		_sound("bow", u.position, -8.0, 0.07)
 	else:
@@ -500,7 +513,7 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 			var col := Color(1, 0.95, 0.7) if u.is_hero else (Color(0.75, 0.9, 1.0) if u.team == 0 else Color(1, 0.7, 0.6))
 			# the trail appears when the weapon comes down, not at the wind-up
 			var delay := u.swing_time() * BattleUnit.STRIKE
-			crowd.add_slash(u.position + Vector3(0, 0.55 * u.scale, 0), yaw, col, delay, 1.25 if u.is_hero or u.type == "bandit_brute" else 1.0)
+			crowd.add_slash(u.position + Vector3(0, 0.55 * u.scale, 0), yaw, col, delay, 1.25 if u.is_hero or u.is_boss or u.type == "bandit_brute" else 1.0)
 		_hit(u, t, dmg)
 
 
@@ -515,7 +528,7 @@ func _hit(attacker: BattleUnit, t: BattleUnit, dmg: float) -> void:
 		var away := t.position - attacker.position
 		away.y = 0
 		if away.length() > 0.01:
-			var kb := 0.45 if attacker.is_hero else (0.7 if attacker.type == "bandit_brute" else 0.18)
+			var kb := 0.45 if attacker.is_hero else (0.7 if attacker.type == "bandit_brute" or attacker.is_boss else 0.18)
 			t.position += away.normalized() * kb / t.scale
 	var hero_hit := (attacker != null and attacker.is_hero) or t.is_hero
 	_sound("clang" if t.armor >= 2.0 else "hit", t.position, 0.0 if hero_hit else -4.0, 0.0 if hero_hit else 0.06)
@@ -595,9 +608,31 @@ func _step_projectiles(delta: float) -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
 		var p: Projectile = projectiles[i]
 		if p.step(delta):
-			if not p.miss and p.target and p.target.is_active():
+			if p.is_bomb:
+				_explode(p)
+			elif not p.miss and p.target and p.target.is_active():
 				_hit(p.shooter, p.target, p.damage)
 			projectiles.remove_at(i)
+
+
+## Mad Molly's bomb: everyone on the other side near the blast takes damage.
+const BOMB_RADIUS := 2.4
+
+
+func _explode(p: Projectile) -> void:
+	var at := p.position
+	at.y = 0.0
+	if crowd:
+		crowd.add_sparks(at + Vector3(0, 0.4, 0), 14, Color(1.0, 0.55, 0.15))
+		crowd.add_sparks(at + Vector3(0, 0.3, 0), 8, Color(0.3, 0.28, 0.28))
+	_sound("clang", at, 2.0, 0.05)
+	var shooter: BattleUnit = p.shooter
+	for u in units:
+		if u.team == shooter.team or not u.is_active():
+			continue
+		var d := Vector2(u.position.x - at.x, u.position.z - at.z).length()
+		if d < BOMB_RADIUS:
+			_hit(shooter, u, maxf(1.0, roundf(p.damage * (1.0 - d / BOMB_RADIUS * 0.5))))
 
 
 func _cleanup() -> void:

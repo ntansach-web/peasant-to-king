@@ -10,6 +10,7 @@ var _info: Label
 var _gold_lbl: Label
 var _lvl_lbl: Label
 var _party_btn: Button
+var _hero_btn: Button
 var _toast: Label
 var _toast_t := 0.0
 
@@ -50,13 +51,15 @@ func _ready() -> void:
 	var right := HBoxContainer.new()
 	right.anchor_left = 1.0
 	right.anchor_right = 1.0
-	right.offset_left = -370
+	right.offset_left = -540
 	right.offset_right = -16
 	right.offset_top = 12
 	right.alignment = BoxContainer.ALIGNMENT_END
 	_root.add_child(right)
 	_party_btn = UITheme.button("Army", open_party, UITheme.BLUE, Vector2(150, 64))
 	right.add_child(_party_btn)
+	_hero_btn = UITheme.button("Hero", open_gear, Color(0.78, 0.52, 0.16), Vector2(150, 64))
+	right.add_child(_hero_btn)
 	right.add_child(UITheme.button("Menu/Save", open_menu, Color(0.45, 0.4, 0.38), Vector2(160, 64)))
 
 	var zoom := VBoxContainer.new()
@@ -81,6 +84,9 @@ func _ready() -> void:
 	_root.add_child(_toast)
 
 	GameState.changed.connect(_refresh)
+	GameState.boss_appeared.connect(func(bd: Dictionary):
+		Sfx.play("horn", -4.0)
+		toast("%s %s has appeared near a bandit hideout!\n\"%s\"" % [bd["name"], "★".repeat(bd["stars"]), bd["tagline"]], 7.0))
 	_refresh()
 	if GameState.open_party_on_map:
 		GameState.open_party_on_map = false
@@ -153,6 +159,11 @@ func _refresh() -> void:
 	_party_btn.text = "Army (%d up!)" % ready if ready > 0 else "Army"
 	if is_instance_valid(_party_btn):
 		_party_btn.custom_minimum_size.x = 210 if ready > 0 else 150
+	var new_gear := 0
+	for it in GameState.inventory:
+		if GameState.is_upgrade(it):
+			new_gear += 1
+	_hero_btn.text = "Hero (new!)" if new_gear > 0 else "Hero"
 
 
 # ---------------------------------------------------------------- windows
@@ -169,9 +180,16 @@ func open_party() -> void:
 	PartyPanel.open(_root)
 
 
+func open_gear() -> void:
+	GearPanel.open(_root)
+
+
 func open_encounter(bandit_id: int) -> void:
 	var b := GameState.get_bandit(bandit_id)
 	if b.is_empty():
+		return
+	if b.get("boss", "") != "":
+		_open_boss_encounter(b)
 		return
 	var m := UITheme.modal(_root, "Ambush!", 760)
 	var root: Control = m[0]
@@ -191,6 +209,26 @@ func open_encounter(bandit_id: int) -> void:
 		root.queue_free(), UITheme.ACCENT, Vector2(320, 72))
 	bribe.disabled = GameState.gold < Balance.BRIBE_COST
 	row.add_child(bribe)
+
+
+func _open_boss_encounter(b: Dictionary) -> void:
+	var bd := WorldDefs.get_boss(b["boss"])
+	var m := UITheme.modal(_root, "%s  %s" % [bd["name"], WorldDefs.stars(bd["stars"])], 820)
+	var root: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	vb.add_child(UITheme.label("\"%s\"" % bd["tagline"], 26, Color(0.55, 0.2, 0.15), HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UITheme.label("A boss gang of %d bandits. Beat them for %d gold and their famous %s (%s)." % [b["size"], bd["gold"], ItemDefs.get_item(bd["drop"])["name"], ItemDefs.rarity_name(bd["drop"])], 22))
+	vb.add_child(UITheme.label("Your army: you + %d soldiers. Losing only costs some gold and troops, and you keep your level." % GameState.roster.count(), 20))
+	var row := HBoxContainer.new()
+	vb.add_child(row)
+	row.add_child(UITheme.button("Fight!", func():
+		root.queue_free()
+		GameState.start_battle(b["id"]), UITheme.RED, Vector2(260, 72)))
+	row.add_child(UITheme.button("Not yet", func():
+		var away: Vector2 = (GameState.party_pos - b["pos"]).normalized()
+		GameState.party_pos += (away if away != Vector2.ZERO else Vector2.DOWN) * 6.0
+		GameState.encounter_grace = Balance.ENCOUNTER_GRACE
+		root.queue_free(), Color(0.45, 0.4, 0.38), Vector2(260, 72)))
 
 
 func open_menu() -> void:

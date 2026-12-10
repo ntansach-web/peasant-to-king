@@ -31,6 +31,7 @@ const WOUNDED_SURVIVE_CHANCE_LOSS := 0.2
 const DEFEAT_GOLD_LOSS := 0.2
 const DEFEAT_ESCAPE_CHANCE := 0.4    # downed soldiers who slip away after a loss
 const DEFEAT_CAPTURE_CHANCE := 0.15  # taken by bandits; freed by your next win
+const GEAR_DROP_CHANCE := 0.25      # + 1% per bandit; bosses always drop
 const ROUT_FRACTION := 0.25          # bandits flee when this fraction remains
 
 # Hero progression

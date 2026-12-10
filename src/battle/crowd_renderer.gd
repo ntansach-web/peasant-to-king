@@ -13,6 +13,7 @@ var _hp_bg: MultiMeshInstance3D
 var _hp_fg: MultiMeshInstance3D
 var _arrows: MultiMeshInstance3D
 var _stones: MultiMeshInstance3D
+var _bombs: MultiMeshInstance3D
 var _arcs: MultiMeshInstance3D
 var _sparks: MultiMeshInstance3D
 var arc_fx: Array = []      # {pos, yaw, t, life, color}
@@ -34,6 +35,7 @@ func _ready() -> void:
 	var arrow := _arrow_mesh()
 	_arrows = _mm(arrow, ChibiFactory.crowd_material(), 64)
 	_stones = _mm(Palette.ball(0.09), Palette.mat(Color(0.45, 0.45, 0.45)), 32)
+	_bombs = _mm(Palette.ball(0.22), Palette.mat(Color(0.12, 0.12, 0.14)), 8)
 	var arc_mat := StandardMaterial3D.new()
 	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -166,8 +168,12 @@ func update_all(delta: float, cam: Camera3D) -> void:
 	# projectiles
 	var arrows: Array = []
 	var stones: Array = []
+	var bombs: Array = []
 	for p in battle.projectiles:
-		(arrows if p.is_arrow else stones).append(p)
+		(bombs if p.is_bomb else (arrows if p.is_arrow else stones)).append(p)
+	_ensure(_bombs, bombs.size())
+	for i in bombs.size():
+		_bombs.multimesh.set_instance_transform(i, Transform3D(Basis(), bombs[i].position))
 	_ensure(_arrows, arrows.size())
 	for i in arrows.size():
 		_arrows.multimesh.set_instance_transform(i, arrows[i].transform())

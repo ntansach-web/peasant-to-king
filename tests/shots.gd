@@ -14,6 +14,10 @@ func _ready() -> void:
 	main = load("res://src/main.gd").new()
 	add_child(main)
 	await _wait(30)
+	if "bosses" in args:
+		await _boss_shots()
+		get_tree().quit()
+		return
 	await _shot("01_title")
 	GameState.new_game()
 	GameState.fast_graphics = false
@@ -97,6 +101,62 @@ func _ready() -> void:
 	await _wait(150)
 	await _shot("12_sandbox_hero_close")
 	get_tree().quit()
+
+
+## Bosses and hero gear (Phase 1 chunk 3).
+func _boss_shots() -> void:
+	GameState.new_game()
+	GameState.fast_graphics = false
+	GameState.hero["level"] = 6
+	GameState.inventory = ["oat_axe", "steel_plate", "lion_shield", "rick_club", "padded_tunic", "plank_shield", "blackfang_sword", "royal_plate", "sun_shield"]
+	GameState.equip("oat_axe")
+	GameState.equip("steel_plate")
+	GameState.equip("lion_shield")
+	GameState.roster.add("swordsman", 12)
+	GameState.roster.add("archer", 6)
+	GameState.scene_requested.emit("map")
+	await _wait(20)
+	var map: CampaignMap = main.current
+	map.hud.open_gear()
+	await _wait(30)
+	await _shot("b1_gear")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+	# all five bosses lined up on the map
+	map.paused = true
+	map.set_process(false)
+	GameState.bandits.clear()
+	var x := -12.0
+	var cy := 22.0
+	for bd in WorldDefs.BOSSES:
+		GameState.bandits.append({"id": 900 + int(bd["stars"]), "pos": Vector2(x, cy), "home": Vector2(x, cy), "wander": Vector2(x, cy), "size": bd["gang"], "boss": bd["id"]})
+		x += 6.0
+	map._sync_bandits()
+	for id in map.bandit_nodes:
+		map.bandit_nodes[id].rotation.y = PI
+		map.bandit_nodes[id].get_node("Label").visible = false
+	map.party_node.visible = false
+	map.cam.position = Vector3(0, 7, cy + 20)
+	map.cam.look_at(Vector3(0, 2.0, cy))
+	await _wait(5)
+	await _shot("b2_boss_lineup")
+	map.hud.open_encounter(905)
+	await _wait(10)
+	await _shot("b3_boss_encounter")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+	GameState.bandits = [{"id": 904, "pos": Vector2(0, 0), "home": Vector2(0, 0), "wander": Vector2(0, 0), "size": 14, "boss": "molly"}]
+	GameState.start_battle(904)
+	await _wait(20)
+	await _shot("b4_molly_start")
+	var b: Battle = main.current
+	b.autopilot = true
+	await _wait(200)
+	await _shot("b5_molly_fight")
+	while not b.ended:
+		await _wait(10)
+	await _wait(10)
+	await _shot("b6_result")
 
 
 func _wait(frames: int) -> void:

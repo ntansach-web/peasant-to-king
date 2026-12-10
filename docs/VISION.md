@@ -202,6 +202,7 @@ PHASE 2 — World expansion:
 * Additional towns and villages.
 * Enemy lords.
 * Castle conquest.
+* Factions arrive (see section 14a).
 
 PHASE 3 — Territory management:
 
@@ -219,6 +220,17 @@ PHASE 4 — Kingdom gameplay:
 * Kingdom wars.
 * Large-scale conquest.
 * Endgame content.
+* Factions at full depth: wars, peace and changing borders (see section 14a).
+
+## 14a. Factions (Nick, 2026-12-10)
+
+Like Mount & Blade's factions or better, with cute art and real depth. A pillar of Phases 2 and 4. Don't build it until Phase 1 is finished.
+
+* Several distinct, original cultures. Each has its own look and colours, its own troop tree, and its own towns and castles.
+* Every faction has a king and roaming lords with their own armies.
+* Factions go to war and make peace with each other, and territory changes hands.
+* The player can join a faction as a mercenary or a vassal, rebel against it, or found their own kingdom.
+* Code note: keep faction data (culture, troop tree, colours) data-driven so it can plug in later.
 
 ## 15. Beta testing targets
 

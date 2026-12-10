@@ -5,6 +5,7 @@ extends Node
 
 signal changed
 signal scene_requested(scene_name: String)
+signal boss_appeared(boss: Dictionary)
 
 const SAVE_PATH := "user://peasant_to_king_save.json"
 const SAVE_VERSION := 1
@@ -24,6 +25,10 @@ var stats := {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 # Settings (saved too)
 var battle_size := Balance.DEFAULT_BATTLE_SIZE   # 0 = Auto
 var captured: Array = []                          # soldiers held by bandits (freed by a win)
+var inventory: Array = []                         # hero gear item ids (ItemDefs) not equipped
+var equipped := {"weapon": "", "armour": "", "shield": ""}
+var play_time := 0.0                              # seconds played (paces bosses, docs/VISION.md)
+var bosses_beaten: Array = []                     # boss ids, in order
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
 var auto_cap := 60                                # learned from real frame rates
@@ -62,6 +67,10 @@ func new_game() -> void:
 	stats = {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 	pois_used = {}
 	captured = []
+	inventory = []
+	equipped = {"weapon": "", "armour": "", "shield": ""}
+	play_time = 0.0
+	bosses_beaten = []
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	encounter_grace = Balance.ENCOUNTER_GRACE
@@ -73,11 +82,62 @@ func new_game() -> void:
 # ---------------------------------------------------------------- hero
 
 func hero_max_hp() -> int:
-	return TroopDefs.get_def("hero")["hp"] + (hero["level"] - 1) * Balance.HERO_HP_PER_LEVEL
+	return TroopDefs.get_def("hero")["hp"] + (hero["level"] - 1) * Balance.HERO_HP_PER_LEVEL + _gear_stat("hp")
 
 
 func hero_damage() -> int:
-	return TroopDefs.get_def("hero")["damage"] + (hero["level"] - 1) * Balance.HERO_DAMAGE_PER_LEVEL
+	return TroopDefs.get_def("hero")["damage"] + (hero["level"] - 1) * Balance.HERO_DAMAGE_PER_LEVEL + _gear_stat("damage")
+
+
+func hero_armor() -> int:
+	return int(TroopDefs.get_def("hero")["armor"]) + _gear_stat("armor")
+
+
+func _gear_stat(key: String) -> int:
+	var n := 0
+	for slot in equipped:
+		n += int(ItemDefs.get_item(equipped[slot]).get(key, 0))
+	return n
+
+
+## Puts an item from the bag on the hero; whatever was there goes back in the bag.
+func equip(item_id: String) -> bool:
+	var i := inventory.find(item_id)
+	var it := ItemDefs.get_item(item_id)
+	if i < 0 or it.is_empty():
+		return false
+	inventory.remove_at(i)
+	var slot: String = it["slot"]
+	if equipped[slot] != "":
+		inventory.append(equipped[slot])
+	equipped[slot] = item_id
+	changed.emit()
+	return true
+
+
+func unequip(slot: String) -> void:
+	if equipped.get(slot, "") != "":
+		inventory.append(equipped[slot])
+		equipped[slot] = ""
+		changed.emit()
+
+
+func sell_item(item_id: String) -> int:
+	var i := inventory.find(item_id)
+	if i < 0:
+		return 0
+	inventory.remove_at(i)
+	var g := int(ItemDefs.get_item(item_id).get("value", 10))
+	gold += g
+	changed.emit()
+	return g
+
+
+## True when the item beats what the hero wears in that slot (for "New!" hints).
+func is_upgrade(item_id: String) -> bool:
+	var it := ItemDefs.get_item(item_id)
+	var cur := ItemDefs.get_item(equipped.get(it.get("slot", ""), ""))
+	return int(it.get("value", 0)) > int(cur.get("value", 0))
 
 
 ## Returns number of levels gained.
@@ -144,6 +204,39 @@ func advance_time(days: float) -> void:
 	if bandits.size() < Balance.MAX_BANDIT_PARTIES and day - last_spawn_day >= Balance.BANDIT_RESPAWN_DAYS:
 		spawn_bandit_party()
 		last_spawn_day = day
+	_check_boss_spawn()
+
+
+## The next named boss, or {} once all are beaten.
+func next_boss() -> Dictionary:
+	if bosses_beaten.size() >= WorldDefs.BOSSES.size():
+		return {}
+	return WorldDefs.BOSSES[bosses_beaten.size()]
+
+
+func boss_minutes_left() -> int:
+	var nb := next_boss()
+	if nb.is_empty():
+		return -1
+	return maxi(0, int(ceil(nb["unlock_min"] - play_time / 60.0)))
+
+
+func boss_on_map() -> Dictionary:
+	for b in bandits:
+		if b.get("boss", "") != "":
+			return b
+	return {}
+
+
+func _check_boss_spawn() -> void:
+	var nb := next_boss()
+	if nb.is_empty() or not boss_on_map().is_empty() or play_time < nb["unlock_min"] * 60.0:
+		return
+	var home: Vector2 = WorldDefs.HIDEOUTS[int(nb["hideout"]) % WorldDefs.HIDEOUTS.size()]
+	var b := {"id": next_bandit_id, "pos": home, "home": home, "wander": home, "size": int(nb["gang"]), "boss": nb["id"]}
+	next_bandit_id += 1
+	bandits.append(b)
+	boss_appeared.emit(nb)
 
 
 func _on_new_day() -> void:
@@ -186,7 +279,13 @@ func start_battle(bandit_id: int) -> void:
 		return
 	var brng := RandomNumberGenerator.new()
 	brng.seed = hash(bandit_id * 977 + b["size"])
-	pending_battle = {"bandit_id": bandit_id, "enemy": Balance.bandit_composition(b["size"], brng)}
+	var enemy := Balance.bandit_composition(b["size"], brng)
+	var boss_id: String = b.get("boss", "")
+	if boss_id != "":
+		# the named boss leads the gang (first in line, so always on the field)
+		enemy.erase("bandit_chief")
+		enemy.push_front(WorldDefs.get_boss(boss_id)["type"])
+	pending_battle = {"bandit_id": bandit_id, "enemy": enemy, "boss": boss_id}
 	scene_requested.emit("battle")
 
 
@@ -225,7 +324,8 @@ func make_battle_config() -> Dictionary:
 		enemy.append({"type": t, "soldier_id": -1})
 	return {
 		"friendly": friendly, "enemy": enemy, "battle_size": effective_battle_size(),
-		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "level": hero["level"]},
+		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "armor": hero_armor(), "level": hero["level"], "gear": equipped.duplicate()},
+		"boss": pending_battle.get("boss", ""),
 	}
 
 
@@ -233,7 +333,7 @@ func make_battle_config() -> Dictionary:
 ## Returns a summary dictionary for the results screen.
 func apply_battle_result(res: Dictionary) -> Dictionary:
 	var outcome: String = res["outcome"]
-	var summary := {"outcome": outcome, "gold": 0, "loot": [], "lost": [], "wounded": [], "escaped": [], "captured": [], "rescued": [],
+	var summary := {"outcome": outcome, "gold": 0, "loot": [], "items": [], "boss": "", "lost": [], "wounded": [], "escaped": [], "captured": [], "rescued": [],
 		"xp_each": 0, "hero_levels": 0, "enemy_killed": res.get("enemy_killed", 0), "gold_lost": 0}
 	var won := outcome == "victory"
 	var survive_chance := Balance.WOUNDED_SURVIVE_CHANCE_WIN if won else Balance.WOUNDED_SURVIVE_CHANCE_LOSS
@@ -289,6 +389,21 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			var item: Dictionary = WorldDefs.LOOT_TABLE[rng.randi() % WorldDefs.LOOT_TABLE.size()]
 			summary["loot"].append(item)
 			g += item["value"]
+		# hero gear drops: named bosses always drop their signature item
+		var boss_id: String = pending_battle.get("boss", "")
+		var size := int(res.get("enemy_total", res.get("enemy_beaten", 3)))
+		var luck := clampf(size / 60.0 + play_time / 36000.0, 0.0, 1.0)
+		if boss_id != "":
+			var bd := WorldDefs.get_boss(boss_id)
+			summary["boss"] = boss_id
+			summary["items"].append(bd["drop"])
+			summary["items"].append(ItemDefs.roll_drop(rng, minf(1.0, luck + 0.3)))
+			g += int(bd["gold"])
+			if not boss_id in bosses_beaten:
+				bosses_beaten.append(boss_id)
+		elif rng.randf() < Balance.GEAR_DROP_CHANCE + size * 0.01:
+			summary["items"].append(ItemDefs.roll_drop(rng, luck))
+		inventory.append_array(summary["items"])
 		gold += g
 		summary["gold"] = g
 		remove_bandit(bandit_id)
@@ -353,14 +468,15 @@ func _skirmish_config(n: int) -> Dictionary:
 func to_data() -> Dictionary:
 	var bl: Array = []
 	for b in bandits:
-		bl.append({"id": b["id"], "size": b["size"], "pos": [b["pos"].x, b["pos"].y],
+		bl.append({"id": b["id"], "size": b["size"], "pos": [b["pos"].x, b["pos"].y], "boss": b.get("boss", ""),
 			"home": [b["home"].x, b["home"].y], "wander": [b["wander"].x, b["wander"].y]})
 	return {
 		"version": SAVE_VERSION, "gold": gold, "day": day, "hero": hero.duplicate(),
 		"roster": roster.to_data(), "party_pos": [party_pos.x, party_pos.y],
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
-		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
+		"play_time": play_time, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -374,6 +490,19 @@ func from_data(d: Dictionary) -> void:
 	captured = []
 	for c in d.get("captured", []):
 		captured.append({"id": int(c["id"]), "type": str(c["type"]), "name": str(c["name"]), "xp": int(c.get("xp", 0)), "kills": int(c.get("kills", 0))})
+	inventory = []
+	for it in d.get("inventory", []):
+		if ItemDefs.ITEMS.has(str(it)):
+			inventory.append(str(it))
+	equipped = {"weapon": "", "armour": "", "shield": ""}
+	var eq: Dictionary = d.get("equipped", {})
+	for slot in equipped:
+		if ItemDefs.ITEMS.has(str(eq.get(slot, ""))):
+			equipped[slot] = str(eq[slot])
+	play_time = float(d.get("play_time", 0.0))
+	bosses_beaten = []
+	for bid in d.get("bosses_beaten", []):
+		bosses_beaten.append(str(bid))
 	pois_used = {}
 	var pu: Dictionary = d.get("pois_used", {})
 	for k in pu:
@@ -387,7 +516,7 @@ func from_data(d: Dictionary) -> void:
 		settlements[s["id"]] = {"recruits": rec}
 	bandits.clear()
 	for b in d.get("bandits", []):
-		bandits.append({"id": int(b["id"]), "size": int(b["size"]),
+		bandits.append({"id": int(b["id"]), "size": int(b["size"]), "boss": str(b.get("boss", "")),
 			"pos": Vector2(b["pos"][0], b["pos"][1]), "home": Vector2(b["home"][0], b["home"][1]),
 			"wander": Vector2(b["wander"][0], b["wander"][1])})
 	next_bandit_id = int(d.get("next_bandit_id", bandits.size() + 1))
@@ -466,6 +595,10 @@ func use_poi(id: String) -> String:
 			var g := mini(40 + int(day) * 5, 150)
 			gold += g
 			msg = "You found %d gold!" % g
+			if rng.randf() < 0.5:
+				var it := ItemDefs.roll_drop(rng, clampf(play_time / 36000.0, 0.0, 0.6))
+				inventory.append(it)
+				msg += "\nAnd inside: %s (%s)! Equip it under Hero." % [ItemDefs.get_item(it)["name"], ItemDefs.rarity_name(it)]
 		"cart":
 			var item: Dictionary = WorldDefs.LOOT_TABLE[rng.randi() % WorldDefs.LOOT_TABLE.size()]
 			var g: int = 25 + int(item["value"])

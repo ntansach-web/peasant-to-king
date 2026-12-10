@@ -59,6 +59,14 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 		tw.tween_method(func(v: float): gold_label.text = "+%d" % int(v), 0.0, float(summary["gold"]), 1.0).set_delay(0.3)
 		tw.tween_callback(func(): Sfx.play("coin"))
 
+	if summary.get("boss", "") != "":
+		var bd := WorldDefs.get_boss(summary["boss"])
+		vb.add_child(UITheme.label("You beat %s! The whole realm is talking about it." % bd["name"], 26, Color(0.75, 0.35, 0.05), HORIZONTAL_ALIGNMENT_CENTER))
+	for id in summary.get("items", []):
+		var gl := UITheme.label("New gear: %s  (%s, %s)  Equip it under Hero" % [ItemDefs.get_item(id)["name"], ItemDefs.rarity_name(id), ItemDefs.stat_text(id)], 24, ItemDefs.rarity_color(id), HORIZONTAL_ALIGNMENT_CENTER)
+		gl.add_theme_constant_override("outline_size", 6)
+		gl.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.8))
+		vb.add_child(gl)
 	var lines: Array = []
 	lines.append("Every surviving soldier gained %d EXP, plus %d for each kill." % [summary["xp_each"], Balance.XP_PER_KILL])
 	if summary.get("mvp_kills", 0) > 0:

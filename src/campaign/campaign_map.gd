@@ -21,9 +21,7 @@ var _poi_marks := {}
 func _ready() -> void:
 	_build_world()
 	party_node = Node3D.new()
-	var model := ChibiFactory.build("hero", 0, false, int(GameState.hero["level"]))
-	model.scale = Vector3.ONE * 2.0
-	party_node.add_child(model)
+	party_node.add_child(_make_hero_model())
 	Palette.part(party_node, Palette.cyl(0.05, 0.05, 3.0), Palette.WOOD, Vector3(-0.8, 1.5, 0.3))
 	Palette.part(party_node, Palette.box(Vector3(1.0, 0.65, 0.04)), Palette.FRIEND, Vector3(-0.3, 2.65, 0.3))
 	Palette.part(party_node, Palette.sphere(0.12), Palette.GOLD, Vector3(-0.8, 3.05, 0.3))
@@ -45,6 +43,20 @@ func _ready() -> void:
 	inside_poi = _poi_at(GameState.party_pos)
 	GameState.changed.connect(_on_state_changed)
 	_on_state_changed()
+
+
+var _hero_look := ""
+
+
+func _make_hero_model() -> Node3D:
+	_hero_look = _look_key()
+	var model := ChibiFactory.build("hero", 0, false, int(GameState.hero["level"]), GameState.equipped)
+	model.scale = Vector3.ONE * 2.0
+	return model
+
+
+func _look_key() -> String:
+	return "%s|%s" % [ChibiFactory.hero_stage(int(GameState.hero["level"])), str(GameState.equipped)]
 
 
 func _build_world() -> void:
@@ -115,6 +127,7 @@ func _process(delta: float) -> void:
 ## One simulation tick (exposed so tests can drive the map).
 func step(delta: float, move: Vector2) -> void:
 	GameState.encounter_grace = maxf(0.0, GameState.encounter_grace - delta)
+	GameState.play_time += delta
 	var pos := GameState.party_pos
 	var moving := move.length() > 0.1
 	if moving:
@@ -186,7 +199,8 @@ func _step_bandits(delta: float) -> void:
 		var bpos: Vector2 = b["pos"]
 		var dest: Vector2
 		var speed := Balance.BANDIT_WANDER_SPEED
-		if not player_safe and bpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
+		var is_boss: bool = b.get("boss", "") != ""
+		if not player_safe and not is_boss and bpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
 			dest = ppos
 			speed = Balance.BANDIT_CHASE_SPEED
 			b["chasing"] = true
@@ -195,7 +209,8 @@ func _step_bandits(delta: float) -> void:
 			dest = b["wander"]
 			if bpos.distance_to(dest) < 1.0:
 				var home: Vector2 = b["home"]
-				b["wander"] = home + Vector2(GameState.rng.randf_range(-12, 12), GameState.rng.randf_range(-9, 9))
+				var r := 0.35 if is_boss else 1.0   # bosses stay near their hideout
+				b["wander"] = home + Vector2(GameState.rng.randf_range(-12, 12), GameState.rng.randf_range(-9, 9)) * r
 				dest = b["wander"]
 		var to := dest - bpos
 		if to.length() > 0.01:
@@ -215,12 +230,13 @@ func _sync_bandits() -> void:
 		var n: Node3D = bandit_nodes.get(b["id"])
 		if n == null:
 			n = Node3D.new()
-			var m := ChibiFactory.build("bandit", 1, false)
-			m.scale = Vector3.ONE * 1.5
+			var boss := WorldDefs.get_boss(b.get("boss", ""))
+			var m := ChibiFactory.build(boss["type"] if not boss.is_empty() else "bandit", 1, false)
+			m.scale = Vector3.ONE * (1.9 if not boss.is_empty() else 1.5)
 			n.add_child(m)
 			Palette.part(n, Palette.cyl(0.04, 0.04, 2.6), Palette.WOOD, Vector3(0.8, 1.3, 0.3))
 			Palette.part(n, Palette.box(Vector3(0.8, 0.5, 0.04)), Color(0.2, 0.15, 0.12), Vector3(1.2, 2.35, 0.3))
-			var l := WorldArt.label(n, "", Vector3(0, 3.4, 0), 60, Color(1.0, 0.7, 0.6))
+			var l := WorldArt.label(n, "", Vector3(0, 4.4 if not boss.is_empty() else 3.4, 0), 72 if not boss.is_empty() else 60, Color(1.0, 0.82, 0.3) if not boss.is_empty() else Color(1.0, 0.7, 0.6))
 			l.name = "Label"
 			add_child(n)
 			bandit_nodes[b["id"]] = n
@@ -230,7 +246,11 @@ func _sync_bandits() -> void:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.z), 0.2)
 		n.position = target
 		var lbl: Label3D = n.get_node("Label")
-		lbl.text = ("! " if b.get("chasing", false) else "") + "Bandits (%d)" % b["size"]
+		var bd := WorldDefs.get_boss(b.get("boss", ""))
+		if not bd.is_empty():
+			lbl.text = "%s %s\nBoss gang (%d)" % [bd["name"], "★".repeat(bd["stars"]), b["size"]]
+		else:
+			lbl.text = ("! " if b.get("chasing", false) else "") + "Bandits (%d)" % b["size"]
 	for id in bandit_nodes.keys():
 		if not seen.has(id):
 			bandit_nodes[id].queue_free()
@@ -249,6 +269,15 @@ func _update_camera(delta: float) -> void:
 
 
 func _on_state_changed() -> void:
+	if party_node and _look_key() != _hero_look:
+		# new gear or a new hero stage: swap the model (child 0)
+		var old := party_node.get_child(0)
+		var nm := _make_hero_model()
+		party_node.add_child(nm)
+		party_node.move_child(nm, 0)
+		nm.rotation = old.rotation
+		old.queue_free()
+		party_node.remove_child(old)
 	if party_label:
 		# One hero model + a troop-count badge, however big the army gets (cheap on phones).
 		party_label.text = "You + %d troops" % GameState.roster.count()

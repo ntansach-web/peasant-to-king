@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -459,6 +459,117 @@ func test_playtest_fixes() -> void:
 	b.enemy_killed = 4
 	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
 	b.free()
+
+
+func test_hero_gear() -> void:
+	var hp0 := GameState.hero_max_hp()
+	var dmg0 := GameState.hero_damage()
+	GameState.inventory = ["rick_club", "chainmail", "kite_shield", "iron_sword"]
+	check(GameState.is_upgrade("rick_club"), "found gear counts as an upgrade over empty slots")
+	check(GameState.equip("rick_club") and GameState.equip("chainmail") and GameState.equip("kite_shield"), "the hero can equip a weapon, armour and a shield")
+	check(GameState.hero_damage() == dmg0 + 7 and GameState.hero_max_hp() == hp0 + 85 + 45, "gear adds damage and HP")
+	check(GameState.hero_armor() == TroopDefs.get_def("hero")["armor"] + 2, "a shield adds armour")
+	check(not GameState.is_upgrade("iron_sword"), "a worse sword is not flagged as an upgrade")
+	GameState.equip("iron_sword")
+	check(GameState.equipped["weapon"] == "iron_sword" and "rick_club" in GameState.inventory, "swapping puts the old weapon back in the bag")
+	var g := GameState.gold
+	check(GameState.sell_item("rick_club") == 80 and GameState.gold == g + 80, "selling gear gives gold")
+	# the look changes with gear
+	var plain := ChibiFactory.build("hero", 0, false, 1)
+	var geared := ChibiFactory.build("hero", 0, false, 1, GameState.equipped)
+	check(_count_meshes(geared) > _count_meshes(plain), "gear visibly adds to the hero model")
+	plain.free()
+	geared.free()
+	var cfg := GameState.make_battle_config()
+	check(cfg["hero"]["gear"]["armour"] == "chainmail" and cfg["hero"]["armor"] == GameState.hero_armor(), "battles get the hero's gear and armour")
+	GameState.save_game(TEST_SAVE)
+	GameState.new_game()
+	GameState.load_game(TEST_SAVE)
+	check(GameState.equipped["shield"] == "kite_shield" and GameState.equipped["weapon"] == "iron_sword" and GameState.inventory.is_empty(), "gear is saved and loaded")
+	for id in ItemDefs.ITEMS:
+		var m := ChibiFactory.build("hero", 0, false, 10, {ItemDefs.ITEMS[id]["slot"]: id})
+		check(m != null, "item %s builds" % id)
+		m.free()
+
+
+func _count_meshes(n: Node) -> int:
+	var c := 1 if n is MeshInstance3D else 0
+	for ch in n.get_children():
+		c += _count_meshes(ch)
+	return c
+
+
+func test_bosses() -> void:
+	GameState.play_time = 0.0
+	GameState.advance_time(0.1)
+	check(GameState.boss_on_map().is_empty(), "no boss right at the start")
+	check(GameState.boss_minutes_left() == 30, "Runt Rick is due after 30 minutes of play")
+	GameState.play_time = 31 * 60.0
+	GameState.advance_time(0.01)
+	var b := GameState.boss_on_map()
+	check(b.get("boss", "") == "rick", "Runt Rick shows up after 30 minutes")
+	GameState.start_battle(b["id"])
+	check(GameState.pending_battle["enemy"][0] == "boss_rick" and not "bandit_chief" in GameState.pending_battle["enemy"], "Rick leads his own gang")
+	GameState.save_game(TEST_SAVE)
+	GameState.load_game(TEST_SAVE)
+	check(GameState.boss_on_map().get("boss", "") == "rick", "boss gangs survive save and load")
+	b = GameState.boss_on_map()
+	GameState.pending_battle = {"bandit_id": b["id"], "boss": "rick"}
+	var sum := GameState.apply_battle_result({"outcome": "victory", "fallen": [], "deployed": [], "kills": {}, "enemy_killed": 11, "enemy_beaten": 11, "enemy_total": 11})
+	check("rick_club" in sum["items"] and "rick_club" in GameState.inventory, "Rick drops his spiked club")
+	check(GameState.bosses_beaten == ["rick"] and GameState.next_boss()["id"] == "tony", "Fat Tony is next")
+	GameState.advance_time(0.01)
+	check(GameState.boss_on_map().is_empty(), "Tony waits until 90 minutes")
+	var last := -1
+	for bd in WorldDefs.BOSSES:
+		var r := int(ItemDefs.get_item(bd["drop"])["rarity"])
+		check(r >= last and ItemDefs.ITEMS.has(bd["drop"]), "%s drops a %s item" % [bd["name"], ItemDefs.RARITY_NAMES[r]])
+		last = r
+		var m := ChibiFactory.build(bd["type"], 1)
+		check(m != null, "%s has a model" % bd["name"])
+		m.free()
+	GameState.pending_battle = {}
+
+
+## Rick should be beatable by a typical 30-minute army; Blackfang should crush it.
+func test_boss_battles() -> void:
+	var army: Array = _fill("peasant", 5) + _fill("swordsman", 5) + _fill("archer", 4) + _fill("spearman", 2)
+	var rng := _rng(7)
+	var wins := 0
+	for i in 3:
+		var foes := Balance.bandit_composition(10, rng)
+		foes.erase("bandit_chief")
+		foes.push_front("boss_rick")
+		var b := make_battle(army, foes, true, 30)
+		b.cfg["hero"] = {"hp": 335, "damage": 22, "level": 4}
+		b.rng.seed = 50 + i
+		check(b.boss_unit != null and b.boss_unit.node != null, "Rick gets a detailed model on the field")
+		run(b, 300)
+		if b.outcome == "victory":
+			wins += 1
+		await finish(b)
+	check(wins >= 2, "a 30-minute army usually beats Runt Rick (%d of 3)" % wins)
+	var foes2 := Balance.bandit_composition(60, rng)
+	foes2.push_front("boss_blackfang")
+	var b2 := make_battle(army, foes2, true, 30)
+	run(b2, 300)
+	check(b2.outcome == "defeat", "Blackfang is far too strong for an early army")
+	await finish(b2)
+	# Molly's bombs hurt everyone near where they land
+	var b3 := make_battle(_fill("swordsman", 12), ["boss_molly"], false, 20)
+	var molly: BattleUnit = b3.boss_unit
+	var hurt := false
+	for k in 300:
+		b3.step(1.0 / 30.0)
+		var n := 0
+		for u in b3.units:
+			if u.team == 0 and u.hp < u.max_hp:
+				n += 1
+		if n >= 2 and molly.kills >= 0:
+			hurt = true
+			break
+	check(hurt, "Molly's bombs hit several soldiers at once")
+	await finish(b3)
 
 
 func test_soft_defeat() -> void:

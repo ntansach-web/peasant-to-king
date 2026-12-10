@@ -86,3 +86,31 @@ static func nearest_town(pos: Vector2) -> Dictionary:
 			best_d = d
 			best = s
 	return best
+
+
+## Named bandit bosses (docs/concept/bosses_v1.png), in order. Each one shows
+## up once you have played `unlock_min` minutes and beaten the one before.
+## Signature drops rise in rarity from Rick to Blackfang.
+const BOSSES := [
+	{"id": "rick", "type": "boss_rick", "name": "Runt Rick", "stars": 1, "tagline": "A loud little pest with big dreams.",
+		"gang": 10, "unlock_min": 30, "drop": "rick_club", "gold": 120, "hideout": 2},
+	{"id": "tony", "type": "boss_tony", "name": "Fat Tony the Hoarder", "stars": 2, "tagline": "Fights for food, gold and another nap.",
+		"gang": 18, "unlock_min": 90, "drop": "tony_cleaver", "gold": 250, "hideout": 0},
+	{"id": "oat", "type": "boss_oat", "name": "One-Eye Oat", "stars": 3, "tagline": "Ruthless leader who never misses a chance for loot.",
+		"gang": 28, "unlock_min": 180, "drop": "oat_axe", "gold": 400, "hideout": 1},
+	{"id": "molly", "type": "boss_molly", "name": "Mad Molly", "stars": 4, "tagline": "Explosives, chaos and a lot of screaming.",
+		"gang": 40, "unlock_min": 300, "drop": "molly_dagger", "gold": 600, "hideout": 3},
+	{"id": "blackfang", "type": "boss_blackfang", "name": "Blackfang the Warlord", "stars": 5, "tagline": "The bandit king who wants the whole realm.",
+		"gang": 60, "unlock_min": 480, "drop": "blackfang_sword", "gold": 1200, "hideout": 4},
+]
+
+
+static func get_boss(id: String) -> Dictionary:
+	for b in BOSSES:
+		if b["id"] == id:
+			return b
+	return {}
+
+
+static func stars(n: int) -> String:
+	return "★".repeat(n) + "☆".repeat(5 - n)

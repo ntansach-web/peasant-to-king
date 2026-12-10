@@ -8,6 +8,7 @@ var target: BattleUnit
 var damage := 0.0
 var miss := false
 var is_arrow := true
+var is_bomb := false
 var speed := 20.0
 var position := Vector3.ZERO
 var dir := Vector3.FORWARD
