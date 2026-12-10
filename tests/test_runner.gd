@@ -12,7 +12,7 @@ const TEST_SAVE := "user://test_save.json"
 func _ready() -> void:
 	await get_tree().process_frame
 	var tests := [
-		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern", "test_quests_and_kingdom_conquest", "test_vassal",
+		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern", "test_quests_and_kingdom_conquest", "test_vassal", "test_writing_pack",
 		"test_roster_upgrade_rules", "test_roster_serialization", "test_recruit_costs_gold",
 		"test_upgrade_costs_gold", "test_time_refills_and_spawns", "test_save_load_roundtrip",
 		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
@@ -1190,3 +1190,22 @@ func test_vassal() -> void:
 	check(GameState.vassal == "oakmere", "vassal status is saved")
 	GameState.renounce()
 	check(GameState.vassal == "" and GameState.relation("l_barley") < 20, "leaving service costs friendship")
+
+
+func test_writing_pack() -> void:
+	GameState.new_game()
+	for f in FactionDefs.FACTIONS:
+		for mood in ["friendly", "neutral", "hostile"]:
+			check(FactionDefs.GREETINGS[f][mood].size() >= 2, "%s has %s greetings" % [f, mood])
+	var l: Dictionary = GameState.get_lord("l_brr")
+	GameState.relations["l_brr"] = 30
+	check(GameState.lord_greeting(l) != "" and FactionDefs.RUMOURS.size() >= 15, "kingdom greetings and rumours are in")
+	GameState.gold = 1000
+	check(GameState.companion_here("brindleford") == "pippa" and GameState.hire_companion("pippa"), "hire Pippa in an Oakmere tavern")
+	GameState.food = 3.0
+	GameState.day = 8.0
+	GameState._eat()
+	check(GameState.food == 3.0, "Pippa's spare rations save a day of food")
+	GameState.quest = {"kind": "deliver", "dest": "marrowgate", "need": 1, "done": 0, "reward": 50, "town": "brindleford", "text": "x"}
+	var g0 := GameState.gold
+	check(GameState.quest_on_visit("marrowgate") != "" and GameState.gold == g0 + 50 and GameState.quest.is_empty(), "delivery jobs pay on arrival")

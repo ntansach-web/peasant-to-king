@@ -115,7 +115,8 @@ static func objective() -> Dictionary:
 	if not GameState.quest.is_empty() and GameState.quest["kind"] != "lord":
 		pass   # gang jobs: fall through so the arrow points at a gang
 	elif not GameState.quest.is_empty():
-		return {"text": "Job: " + GameState.quest_progress_text(), "target": null}
+		var dest := WorldDefs.get_settlement(str(GameState.quest.get("dest", "")))
+		return {"text": "Job: " + GameState.quest_progress_text(), "target": dest["pos"] if not dest.is_empty() else null}
 	var best = null
 	var best_d := INF
 	var best_size := 0

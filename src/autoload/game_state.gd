@@ -38,6 +38,7 @@ var food := 6.0                                   # days of food; running out on
 var market_bought := {}                           # "town|window" -> item ids already bought
 var tavern_round := {}                            # town id -> day you last bought a round
 var vassal := ""                                  # kingdom you swore loyalty to ("" = free)
+var companions: Array = []                       # hired companion ids (FactionDefs.COMPANIONS)
 var quest := {}                                   # notice-board job: kind, need, done, reward, town
 var relations := {}                               # lord id -> -100..100, how much they like you
 var scouted_until := 0.0                          # day until a watchtower climb keeps gangs marked
@@ -90,6 +91,7 @@ func new_game() -> void:
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	war = {}
+	companions = []
 	vassal = ""
 	quest = {}
 	relations = {}
@@ -185,6 +187,8 @@ func sell_item(item_id: String) -> int:
 		return 0
 	inventory.remove_at(i)
 	var g := int(ItemDefs.get_item(item_id).get("value", 10))
+	if has_companion("bram"):
+		g = int(g * 1.25)
 	gold += g
 	changed.emit()
 	return g
@@ -683,6 +687,8 @@ func buy_food(days: int) -> bool:
 func _eat() -> void:
 	if food <= 0.0:
 		return
+	if has_companion("pippa") and int(day) % 4 == 0:
+		return   # Pippa's spare rations
 	food = maxf(0.0, food - 1.0)
 	if food <= 0.0:
 		world_news.emit("Out of food! Your army walks a bit slower until you buy some in a town or village.")
@@ -691,7 +697,7 @@ func _eat() -> void:
 
 
 func map_speed() -> float:
-	return Balance.PLAYER_MAP_SPEED * (Balance.HUNGRY_SPEED if is_hungry() else 1.0)
+	return Balance.PLAYER_MAP_SPEED * (Balance.HUNGRY_SPEED if is_hungry() else 1.0) * (1.1 if has_companion("nix") else 1.0)
 
 
 func _market_key(town_id: String) -> String:
@@ -784,10 +790,35 @@ func tavern_rumour(town_id: String) -> String:
 					best = "%s sells %s %s %s." % [s["name"], "an" if rn[0] in "AEIOU" else "a", rn, ItemDefs.get_item(it)["name"]]
 	if best != "":
 		lines.append("\"I heard " + best + "\"")
-	var jokes := ["\"My cousin fought a goose once. The goose won.\"", "\"Never trust a lord with a pudding in his name.\"",
-		"\"They say the watchtower shows every bandit for miles.\"", "\"King Tater once ate forty potatoes in one sitting.\""]
-	lines.append(jokes[(hash(town_id) + int(day)) % jokes.size()])
+	var rumours: Array = FactionDefs.RUMOURS
+	var k := absi(hash(town_id) + int(day))
+	lines.append("\"%s\"" % rumours[k % rumours.size()])
+	lines.append("\"%s\"" % rumours[(k + 7) % rumours.size()])
 	return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ companions
+
+func has_companion(id: String) -> bool:
+	return id in companions
+
+
+## The companion waiting in this town's tavern, or "".
+func companion_here(town_id: String) -> String:
+	for id in FactionDefs.COMPANIONS:
+		if not has_companion(id) and FactionDefs.COMPANIONS[id]["faction"] == owner_of(town_id):
+			return id
+	return ""
+
+
+func hire_companion(id: String) -> bool:
+	var c: Dictionary = FactionDefs.COMPANIONS.get(id, {})
+	if c.is_empty() or has_companion(id) or gold < price(c["cost"]):
+		return false
+	gold -= price(c["cost"])
+	companions.append(id)
+	changed.emit()
+	return true
 
 
 # ------------------------------------------------------------------ vassals
@@ -861,7 +892,19 @@ func quest_offer(town_id: String) -> Dictionary:
 	var lvl := int(hero["level"])
 	var owner := owner_of(town_id)
 	var foes := enemies_of(owner) if owner != "player" else []
-	var roll := qr.randi() % 3
+	var roll := qr.randi() % 4
+	if roll == 3:
+		var towns: Array = []
+		for st in WorldDefs.SETTLEMENTS:
+			if st["kind"] == "town" and st["id"] != town_id and not at_war(owner_of(st["id"])):
+				towns.append(st)
+		if not towns.is_empty():
+			var to: Dictionary = towns[qr.randi() % towns.size()]
+			var dist: float = WorldDefs.get_settlement(town_id)["pos"].distance_to(to["pos"])
+			var what: String = ["a sealed pie (The Pie Relay)", "a very small marching band (A Very Small Parade)"][qr.randi() % 2]
+			return {"kind": "deliver", "dest": to["id"], "need": 1, "done": 0, "reward": 30 + int(dist * 0.8), "town": town_id,
+				"text": "Take %s to %s" % [what, to["name"]]}
+		roll = 0
 	if roll == 2 and not foes.is_empty() and lvl >= 4:
 		var f: String = foes[qr.randi() % foes.size()]
 		return {"kind": "lord", "faction": f, "need": 1, "done": 0, "reward": 150 + 30 * lvl, "town": town_id,
@@ -873,6 +916,21 @@ func quest_offer(town_id: String) -> Dictionary:
 	var n := 2 + qr.randi() % 2
 	return {"kind": "gangs", "need": n, "done": 0, "reward": 40 + 15 * n + 5 * lvl, "town": town_id,
 		"text": "Clear %d bandit gangs" % n}
+
+
+## Arriving in a town can finish a delivery job.
+func quest_on_visit(town_id: String) -> String:
+	if quest.get("kind", "") != "deliver" or quest.get("dest", "") != town_id:
+		return ""
+	quest["done"] = 1
+	var r: int = quest["reward"]
+	gold += r
+	for l in lords:
+		if l["faction"] == owner_of(town_id):
+			change_relation(l["id"], 3)
+	quest = {}
+	changed.emit()
+	return "Delivered! +%d gold." % r
 
 
 func take_quest(town_id: String) -> bool:
@@ -939,18 +997,11 @@ static func relation_word(r: int) -> String:
 
 func lord_greeting(l: Dictionary) -> String:
 	var r := relation(l["id"])
-	var fac := FactionDefs.get_faction(l["faction"])
-	if at_war(l["faction"]):
-		return "\"You again! For %s!\"" % fac["ruler"]
-	if r <= -30:
-		return "\"Hmph. Speak quickly, peasant, before I set the geese on you.\""
-	if r < 0:
-		return "\"Oh. It's you. What do you want?\""
-	if r < 15:
-		return "\"Good day, traveller. Mind the bandits.\""
-	if r < 40:
-		return "\"Ah, my friend! Come, share some news!\""
-	return "\"My dearest comrade! You're always welcome at my campfire!\""
+	var mood := "hostile" if at_war(l["faction"]) or r <= -15 else ("friendly" if r >= 15 else "neutral")
+	var lines: Array = FactionDefs.GREETINGS.get(l["faction"], {}).get(mood, [])
+	if lines.is_empty():
+		return "\"Good day, traveller.\""
+	return "\"%s\"" % lines[absi(hash(l["id"]) + int(day)) % lines.size()]
 
 
 ## A lord in the middle of a fight you could join, or {}.
@@ -1382,7 +1433,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "vassal": vassal, "quest": quest.duplicate(), "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "companions": companions.duplicate(), "vassal": vassal, "quest": quest.duplicate(), "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -1449,6 +1500,10 @@ func from_data(d: Dictionary) -> void:
 			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0)),
 			"target": str(sl.get("target", "")) if WorldDefs.get_settlement(str(sl.get("target", ""))).size() > 0 else "", "siege_until": float(sl.get("siege_until", 0.0))})
 	food = clampf(float(d.get("food", Balance.START_FOOD)), 0.0, 30.0)
+	companions = []
+	for c in _list(d, "companions"):
+		if FactionDefs.COMPANIONS.has(str(c)) and not str(c) in companions:
+			companions.append(str(c))
 	vassal = str(d.get("vassal", "")) if FactionDefs.FACTIONS.has(str(d.get("vassal", ""))) else ""
 	quest = {}
 	var qd = d.get("quest", {})

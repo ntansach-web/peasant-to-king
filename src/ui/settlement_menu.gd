@@ -7,6 +7,10 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	var m := UITheme.modal(parent, s["name"], 800)
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]
+	var delivered := GameState.quest_on_visit(id)
+	if delivered != "":
+		Sfx.play("coin")
+		vb.add_child(UITheme.label(delivered, 24, Color(0.2, 0.5, 0.2), HORIZONTAL_ALIGNMENT_CENTER))
 	# Nick's market-square painting behind the window (docs/concept/town_bg_v1.png)
 	var bg := TextureRect.new()
 	bg.texture = load("res://assets/ui/town_bg.webp")
@@ -179,6 +183,21 @@ static func open_tavern(parent: Control, id: String) -> void:
 	var vb: VBoxContainer = m[1]
 	vb.add_child(UITheme.label("Warm stew, loud songs and louder gossip.", 21, Color(0.45, 0.35, 0.3), HORIZONTAL_ALIGNMENT_CENTER))
 	vb.add_child(UITheme.label(GameState.tavern_rumour(id), 22))
+	var cid := GameState.companion_here(id)
+	if cid != "":
+		var c: Dictionary = FactionDefs.COMPANIONS[cid]
+		var cr := HBoxContainer.new()
+		vb.add_child(cr)
+		var cl := UITheme.label("%s is here. %s\n%s" % [c["name"], c["about"], c["perk"]], 20, Color(0.25, 0.4, 0.55))
+		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cr.add_child(cl)
+		var hb := UITheme.button("Hire (%dg)" % GameState.price(c["cost"]), func():
+			if GameState.hire_companion(cid):
+				Sfx.play("recruit")
+				root.queue_free()
+				open_tavern(parent, id), UITheme.GREEN, Vector2(190, 64))
+		hb.disabled = GameState.gold < GameState.price(c["cost"])
+		cr.add_child(hb)
 	var b := UITheme.button("", func(): pass, Color(0.75, 0.55, 0.2), Vector2(0, 64))
 	var upd := func():
 		b.text = "Buy a round for the army (%dg): everyone gains %d EXP" % [GameState.round_cost(), Balance.ROUND_XP]

@@ -68,7 +68,8 @@ static func open(parent: Control) -> void:
 			list.remove_child(c)
 			c.queue_free()
 		var h := GameState.hero
-		header.text = "You: level %d (%d/%d EXP), %d HP, %d damage.   Gold %d   Wages %dg a day" % [h["level"], h["xp"], Balance.hero_xp_to_next(h["level"]), GameState.hero_max_hp(), GameState.hero_damage(), GameState.gold, GameState.daily_wages()]
+		var comp: Array = GameState.companions.map(func(c): return FactionDefs.COMPANIONS[c]["name"].split(" ")[0])
+		header.text = ("Companions: %s\n" % ", ".join(comp) if not comp.is_empty() else "") + "You: level %d (%d/%d EXP), %d HP, %d damage.   Gold %d   Wages %dg a day" % [h["level"], h["xp"], Balance.hero_xp_to_next(h["level"]), GameState.hero_max_hp(), GameState.hero_damage(), GameState.gold, GameState.daily_wages()]
 		if GameState.roster.count() == 0:
 			list.add_child(UITheme.label("No soldiers yet. Visit a town or village to recruit peasants!", 22))
 		var ready_types := {}
