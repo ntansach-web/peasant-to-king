@@ -67,11 +67,16 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	if GameState.at_war(owner):
 		var pr := HBoxContainer.new()
 		vb.add_child(pr)
-		pr.add_child(UITheme.label("You are at war with this kingdom. Nobody here will join you.", 22, Color(0.65, 0.15, 0.1)))
-		pr.add_child(UITheme.button("Make peace (%dg)" % GameState.peace_cost(owner), func():
-			if GameState.make_peace(owner):
-				Sfx.play("coin")
-				root.queue_free(), UITheme.ACCENT, Vector2(260, 60)))
+		var wl := UITheme.label("You are at war with this kingdom. Nobody here will join you.", 22, Color(0.65, 0.15, 0.1))
+		wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # iPhone bug: without this the text wrapped one letter per line
+		pr.add_child(wl)
+		if GameState.vassal == "":
+			var pb := UITheme.button("Make peace (%dg)" % GameState.peace_cost(owner), func():
+				if GameState.make_peace(owner):
+					Sfx.play("coin")
+					root.queue_free(), UITheme.ACCENT, Vector2(260, 60))
+			pb.disabled = GameState.gold < GameState.peace_cost(owner)
+			pr.add_child(pb)
 	var status := UITheme.label("", 24)
 	vb.add_child(status)
 	var row := HBoxContainer.new()

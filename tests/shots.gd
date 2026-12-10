@@ -62,6 +62,12 @@ func _ready() -> void:
 		SettlementMenu.open_tavern(map.hud._root, "brindleford")
 		await _wait(8)
 		await _shot("t3_tavern")
+		for n in get_tree().get_nodes_in_group("modal"):
+			n.queue_free()
+		GameState.war["sunwhistle"] = true
+		map.hud.open_settlement("marrowgate")
+		await _wait(8)
+		await _shot("t4_war_town")
 		get_tree().quit()
 		return
 	if "overview" in args:
