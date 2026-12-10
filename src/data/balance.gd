@@ -23,9 +23,9 @@ const BATTLE_SIZES := [0, 10, 20, 40, 80, 150]   # 0 = Auto (adapts to your phon
 const AUTO_MIN := 20
 const AUTO_MAX := 200
 const SKIRMISH_SIZES := [25, 50, 100, 150, 200]
-const XP_PER_BATTLE := 12
+const XP_PER_BATTLE := 15
 const XP_PER_KILL := 6
-const GOLD_PER_BANDIT := 6
+const GOLD_PER_BANDIT := 8
 const WOUNDED_SURVIVE_CHANCE_WIN := 0.4
 const WOUNDED_SURVIVE_CHANCE_LOSS := 0.2
 const DEFEAT_GOLD_LOSS := 0.3
@@ -35,7 +35,7 @@ const ROUT_FRACTION := 0.25          # bandits flee when this fraction remains
 const HERO_HP_PER_LEVEL := 25
 const HERO_DAMAGE_PER_LEVEL := 2
 const HERO_XP_PER_KILL := 10
-const HERO_XP_PER_WIN := 20
+const HERO_XP_PER_WIN := 30
 
 
 static func hero_xp_to_next(level: int) -> int:

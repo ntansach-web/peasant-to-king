@@ -31,6 +31,7 @@ var pending_battle := {}
 var last_summary := {}
 var encounter_grace := 0.0
 var game_started := false
+var open_party_on_map := false
 
 
 func _ready() -> void:
@@ -141,7 +142,7 @@ func advance_time(days: float) -> void:
 func _on_new_day() -> void:
 	for s in WorldDefs.SETTLEMENTS:
 		var st: Dictionary = settlements.get(s["id"], {"recruits": 0})
-		st["recruits"] = mini(st["recruits"] + 1, s["max_recruits"])
+		st["recruits"] = mini(st["recruits"] + 2, s["max_recruits"])
 		settlements[s["id"]] = st
 	changed.emit()
 
@@ -249,6 +250,14 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 		var k: int = int(kills.get(str(id), kills.get(id, 0)))
 		s["kills"] += k
 		s["xp"] += xp_base + k * Balance.XP_PER_KILL
+	var mvp_kills := 0
+	for id in kills:
+		var s := roster.get_soldier(int(id))
+		if not s.is_empty() and int(kills[id]) > mvp_kills:
+			mvp_kills = int(kills[id])
+			summary["mvp"] = "%s the %s" % [s["name"], TroopDefs.display_name(s["type"])]
+	summary["mvp_kills"] = mvp_kills
+	summary["hero_kills"] = int(res.get("hero_kills", 0))
 	var hero_xp: int = int(res.get("hero_kills", 0)) * Balance.HERO_XP_PER_KILL
 	var bandit_id: int = pending_battle.get("bandit_id", -1)
 	if won:

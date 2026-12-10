@@ -23,6 +23,8 @@ This note explains the engine choice, the code layout and how to extend it.
 * Memory is tight on older iPhones. We keep geometry tiny, use MultiMesh for trees, use no real-time shadows, and render 3D at 60% resolution by default (Menu → Graphics).
 * Audio can only start after the first tap. That's fine because there's no audio yet.
 * Saves go to `user://`, which Godot maps to the browser's IndexedDB. Clearing website data erases them. Private Browsing may not keep them.
+* `web/shell.html` is our copy of Godot's page shell. If the browser lacks WebGL 2 (for example cloud or remote browsers with no GPU), it shows a friendly "this browser can't run the game" screen with tips, not Godot's raw error.
+* Sounds come from `src/autoload/sfx.gd`, which synthesises them at startup, so the game ships no audio files.
 * `touch-action: none` on the canvas stops Safari from scrolling or zooming the page during play.
 
 ## 2. Code layout

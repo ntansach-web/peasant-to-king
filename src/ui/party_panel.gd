@@ -51,7 +51,8 @@ static func open(parent: Control) -> void:
 				for to in d["upgrades"]:
 					ready_types[to] = true
 					var b := UITheme.button("%s (%dg)" % [TroopDefs.display_name(to), d["upgrade_cost"]], func():
-						GameState.upgrade_soldier(s["id"], to)
+						if GameState.upgrade_soldier(s["id"], to):
+							Sfx.play("recruit")
 						rebuild.call(), UITheme.GREEN if to == "swordsman" else UITheme.BLUE, Vector2(0, 52))
 					b.add_theme_font_size_override("font_size", 20)
 					b.disabled = GameState.gold < d["upgrade_cost"]

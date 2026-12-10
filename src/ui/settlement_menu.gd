@@ -23,14 +23,17 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"]
 		many.disabled = one.disabled
 	one.pressed.connect(func():
-		GameState.recruit(id, 1)
+		if GameState.recruit(id, 1) > 0:
+			Sfx.play("recruit")
 		refresh.call())
 	many.pressed.connect(func():
-		GameState.recruit(id, 99)
+		if GameState.recruit(id, 99) > 0:
+			Sfx.play("recruit")
+			Sfx.play("coin", -4.0)
 		refresh.call())
 	refresh.call()
 	if s["max_recruits"] > 0:
-		vb.add_child(UITheme.label("New recruits arrive every day.", 20, Color(0.45, 0.35, 0.3)))
+		vb.add_child(UITheme.label("Two new recruits arrive every day.", 20, Color(0.45, 0.35, 0.3)))
 	var row2 := HBoxContainer.new()
 	vb.add_child(row2)
 	row2.add_child(UITheme.button("Party and upgrades", func(): open_party.call(), UITheme.BLUE, Vector2(300, 68)))

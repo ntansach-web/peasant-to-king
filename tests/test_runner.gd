@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_auto_battle_size", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -47,12 +47,54 @@ func _cleanup_modals() -> void:
 
 # ------------------------------------------------------------ roster & economy
 
+## Plays the core loop 6 times (recruit -> fight -> upgrade) with the real
+## numbers, to check the early game feels rewarding rather than grindy.
+func test_first_ten_minutes() -> void:
+	var wins := 0
+	var upgrades := 0
+	for round_i in 6:
+		var town := WorldDefs.nearest_town(GameState.party_pos)
+		GameState.recruit(town["id"], 99)
+		GameState.advance_time(1.2)
+		var bandit := GameState.spawn_bandit_party()
+		GameState.pending_battle = {"bandit_id": bandit["id"], "enemy": Balance.bandit_composition(bandit["size"], _rng(round_i))}
+		var c := GameState.make_battle_config()
+		c["no_hud"] = true
+		c["seed"] = 100 + round_i
+		var b := Battle.new()
+		b.configure(c)
+		b.manual_step = true
+		b.autopilot = true
+		add_child(b)
+		run(b, 300)
+		var summary := GameState.apply_battle_result(b.make_result())
+		if b.outcome == "victory":
+			wins += 1
+		var ups := 0
+		for s in GameState.roster.soldiers.duplicate():
+			if GameState.roster.is_ready_to_upgrade(s):
+				if GameState.upgrade_soldier(s["id"], "swordsman" if ups % 3 != 2 else "archer"):
+					ups += 1
+		upgrades += ups
+		print("  round %d day %.1f: %s vs %d bandits, +%d gold -> %d gold, troops %d, upgraded %d, lost %d, hero lv %d" % [round_i + 1, GameState.day, b.outcome, bandit["size"], summary["gold"], GameState.gold, GameState.roster.count(), ups, summary["lost"].size(), GameState.hero["level"]])
+		await finish(b)
+	check(wins >= 5, "early battles are winnable (%d/6)" % wins)
+	check(upgrades >= 3, "soldiers get upgrades within the first few battles (%d)" % upgrades)
+	check(GameState.roster.count() >= 8, "the army grows (%d soldiers)" % GameState.roster.count())
+	check(GameState.hero["level"] >= 2, "the hero levels up early")
+
+
+func test_sfx_generated() -> void:
+	for n in ["hit", "clang", "bow", "coin", "recruit", "victory", "defeat", "click", "horn"]:
+		check(Sfx.has_sound(n), "sound '%s' generated" % n)
+
+
 func test_roster_upgrade_rules() -> void:
 	var r := Roster.new()
 	var s: Dictionary = r.add("peasant", 1)[0]
 	check(not r.upgrade(s["id"], "swordsman"), "cannot upgrade without EXP")
-	r.add_xp(s["id"], 30)
-	check(r.is_ready_to_upgrade(s), "ready at 30 EXP")
+	r.add_xp(s["id"], 25)
+	check(r.is_ready_to_upgrade(s), "ready at 25 EXP")
 	check(not r.upgrade(s["id"], "bandit"), "invalid upgrade target refused")
 	check(r.upgrade(s["id"], "archer"), "upgrade to archer works")
 	check(r.get_soldier(s["id"])["type"] == "archer", "type changed")
@@ -87,19 +129,19 @@ func test_recruit_costs_gold() -> void:
 
 func test_upgrade_costs_gold() -> void:
 	var s: Dictionary = GameState.roster.soldiers[0]
-	s["xp"] = 30
+	s["xp"] = 25
 	GameState.gold = 10
 	check(not GameState.upgrade_soldier(s["id"], "swordsman"), "not enough gold refuses upgrade")
 	GameState.gold = 50
 	check(GameState.upgrade_soldier(s["id"], "swordsman"), "upgrade with gold works")
-	check(GameState.gold == 30, "upgrade cost 20 gold")
+	check(GameState.gold == 35, "upgrade cost 15 gold")
 
 
 func test_time_refills_and_spawns() -> void:
 	GameState.settlements["oakhaven"]["recruits"] = 0
 	GameState.bandits.clear()
 	GameState.advance_time(1.0)
-	check(GameState.recruits_available("oakhaven") == 1, "a recruit arrives each day")
+	check(GameState.recruits_available("oakhaven") == 2, "two recruits arrive each day")
 	check(GameState.bandits.size() == 1, "bandit party respawns when below max")
 
 

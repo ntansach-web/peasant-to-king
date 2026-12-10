@@ -161,6 +161,7 @@ func _process(delta: float) -> void:
 
 
 func _show_skirmish_result(res: Dictionary) -> void:
+	Sfx.play("victory" if res["outcome"] == "victory" else "defeat")
 	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You left the field"}[res["outcome"]]
 	var m := UITheme.modal(_root, title, 760)
 	var vb: VBoxContainer = m[1]
@@ -197,32 +198,6 @@ func show_result(res: Dictionary) -> void:
 		_show_skirmish_result(res)
 		return
 	var summary := GameState.apply_battle_result(res)
-	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You escaped"}[res["outcome"]]
-	var m := UITheme.modal(_root, title, 820)
-	var vb: VBoxContainer = m[1]
-	var lines: Array = []
-	if res["outcome"] == "victory":
-		var fled: int = res["enemy_total"] - res["enemy_killed"]
-		lines.append("Bandits defeated: %d%s" % [res["enemy_killed"], ("   (%d ran away)" % fled) if fled > 0 else ""])
-		var loot_names: Array = []
-		for it in summary["loot"]:
-			loot_names.append("%s (%dg)" % [it["name"], it["value"]])
-		lines.append("Loot sold: " + ", ".join(loot_names))
-		lines.append("Gold earned: +%d   (you have %d)" % [summary["gold"], GameState.gold])
-	elif res["outcome"] == "defeat":
-		lines.append("The bandits took %d gold. You wake up near %s." % [summary["gold_lost"], WorldDefs.nearest_town(GameState.party_pos)["name"]])
-	else:
-		lines.append("You slipped away from the fight.")
-	lines.append("Each surviving soldier gained %d EXP (+%d per kill)." % [summary["xp_each"], Balance.XP_PER_KILL])
-	if summary["hero_levels"] > 0:
-		lines.append("You reached level %d! More health and damage." % GameState.hero["level"])
-	if not summary["lost"].is_empty():
-		lines.append("Fallen: " + ", ".join(summary["lost"]))
-	if not summary["wounded"].is_empty():
-		lines.append("Wounded but alive: " + ", ".join(summary["wounded"]))
-	if summary["ready_upgrades"] > 0:
-		lines.append("%d soldier(s) can be upgraded! Open Party on the map." % summary["ready_upgrades"])
-	for l in lines:
-		vb.add_child(UITheme.label(l, 22))
 	GameState.save_game()
-	vb.add_child(UITheme.button("Back to the map", func(): GameState.scene_requested.emit("map"), UITheme.GREEN))
+	ResultScreen.open(_root, res, summary)
+

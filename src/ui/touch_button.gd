@@ -28,6 +28,7 @@ func _input(event: InputEvent) -> void:
 			_flash = 0.15
 			queue_redraw()
 			get_viewport().set_input_as_handled()
+			Sfx.play("click", -6.0)
 			tapped.emit()
 
 

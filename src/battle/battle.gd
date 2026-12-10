@@ -78,6 +78,7 @@ func _ready() -> void:
 		hud = BattleHUD.new()
 		hud.battle = self
 		add_child(hud)
+		Sfx.play("horn", -4.0)
 		announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%d vs %d! Fight!" % [team_count(0), team_count(1)])
 
 
@@ -426,6 +427,7 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 		var miss := rng.randf() < 0.15 + 0.15 * dist / u.attack_range
 		p.setup(u, t, dmg, miss, u.type == "archer")
 		projectiles.append(p)
+		_sound("bow", u.position, -8.0, 0.07)
 	else:
 		if crowd:
 			var yaw := atan2(-(t.position.x - u.position.x), -(t.position.z - u.position.z))
@@ -446,8 +448,12 @@ func _hit(attacker: BattleUnit, t: BattleUnit, dmg: float) -> void:
 		away.y = 0
 		if away.length() > 0.01:
 			t.position += away.normalized() * (0.45 if attacker.is_hero else 0.18) / t.scale
-	if (attacker and attacker.is_hero) or t.is_hero:
-		popup(t.position + Vector3(0, 2.0, 0), str(int(dmg)), Color(1, 0.9, 0.3) if t.team == 1 else Color(1, 0.4, 0.4))
+	var hero_hit := (attacker != null and attacker.is_hero) or t.is_hero
+	_sound("clang" if t.armor >= 2.0 else "hit", t.position, 0.0 if hero_hit else -4.0, 0.0 if hero_hit else 0.06)
+	if hero_hit:
+		popup(t.position + Vector3(0, 1.9 * t.scale + 0.3, 0), str(int(dmg)), Color(1, 0.9, 0.3) if t.team == 1 else Color(1, 0.4, 0.4), 104)
+	elif popups.size() < 14 and t.position.distance_to(_cam_focus) < 9.0:
+		popup(t.position + Vector3(0, 1.6 * t.scale + 0.2, 0), str(int(dmg)), Color(1, 1, 1) if t.team == 1 else Color(1, 0.6, 0.55), 64)
 	if killed:
 		_on_killed(t, attacker)
 
@@ -650,10 +656,20 @@ func announce(text: String) -> void:
 		hud.announce(text)
 
 
-func popup(pos: Vector3, text: String, color: Color) -> void:
+## Positional-ish sound: quieter the further it is from the camera focus.
+func _sound(name: String, pos: Vector3, base_db: float, gap: float) -> void:
 	if cfg.get("no_hud", false):
 		return
-	var l := WorldArt.label(self, text, pos, 96, color)
+	var d := pos.distance_to(_cam_focus)
+	if d > 28.0:
+		return
+	Sfx.play(name, base_db - d * 0.35, gap)
+
+
+func popup(pos: Vector3, text: String, color: Color, size := 96) -> void:
+	if cfg.get("no_hud", false):
+		return
+	var l := WorldArt.label(self, text, pos + Vector3(rng.randf_range(-0.3, 0.3), 0, 0), size, color)
 	popups.append({"node": l, "t": 0.0})
 
 
@@ -663,7 +679,9 @@ func _step_popups(delta: float) -> void:
 		p["t"] += delta
 		var l: Label3D = p["node"]
 		l.position.y += delta * 1.5
-		l.modulate.a = clampf(1.2 - p["t"], 0.0, 1.0)
+		var fade := clampf(1.2 - p["t"], 0.0, 1.0)
+		l.modulate.a = fade
+		l.outline_modulate.a = fade * fade
 		if p["t"] > 1.2:
 			l.queue_free()
 			popups.remove_at(i)

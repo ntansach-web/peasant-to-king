@@ -69,6 +69,9 @@ func _ready() -> void:
 
 	GameState.changed.connect(_refresh)
 	_refresh()
+	if GameState.open_party_on_map:
+		GameState.open_party_on_map = false
+		open_party.call_deferred()
 	if not GameState.last_summary.is_empty():
 		GameState.last_summary = {}
 		toast("Tip: open Party to upgrade soldiers with enough EXP" if GameState.roster.ready_to_upgrade_count() > 0 else "")

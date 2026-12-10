@@ -61,6 +61,7 @@ static func button(text: String, cb: Callable, color := ACCENT, min_size := Vect
 		b.add_theme_stylebox_override("normal", _box(color, 14, 3, color.darkened(0.35)))
 		b.add_theme_stylebox_override("hover", _box(color.lightened(0.1), 14, 3, color.darkened(0.35)))
 		b.add_theme_stylebox_override("pressed", _box(color.darkened(0.15), 14, 3, color.darkened(0.45)))
+	b.pressed.connect(func(): Sfx.play("click", -6.0))
 	b.pressed.connect(cb)
 	return b
 
