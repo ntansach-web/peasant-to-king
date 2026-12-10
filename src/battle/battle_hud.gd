@@ -45,10 +45,12 @@ func _ready() -> void:
 	grid.offset_right = -24
 	grid.offset_bottom = -24
 	_root.add_child(grid)
-	_group_btn = TouchButton.new("Orders: All", Color(0.4, 0.35, 0.6), Vector2(152, 72))
+	_group_btn = TouchButton.new("Orders for: All ›", Color(0.4, 0.35, 0.6), Vector2(152, 72))
+	_group_btn.font_size = 18
 	_group_btn.tapped.connect(_cycle_group)
 	grid.add_child(_group_btn)
 	_mode_btn = TouchButton.new("", Color(0.3, 0.45, 0.55), Vector2(152, 72))
+	_mode_btn.font_size = 19
 	_mode_btn.tapped.connect(_cycle_mode)
 	grid.add_child(_mode_btn)
 	var colors := {"charge": UITheme.RED, "follow": UITheme.BLUE, "defend": UITheme.GREEN, "retreat": Color(0.55, 0.5, 0.48)}
@@ -131,12 +133,10 @@ func refresh_orders() -> void:
 
 
 func refresh_mode() -> void:
-	_mode_btn.text = {"hero": "Mode: Hero", "commander": "Mode: Lead", "spectator": "Mode: Watch"}[battle.mode]
+	_mode_btn.text = {"hero": "Mode: Hero ›", "commander": "Mode: Lead ›", "spectator": "Mode: Watch ›"}[battle.mode]
 	_mode_btn.queue_redraw()
 	_zoom_box.visible = battle.mode != "hero"
-	for o in _order_buttons:
-		_order_buttons[o].visible = battle.mode != "spectator"
-	_group_btn.visible = battle.mode != "spectator"
+	# Orders stay available in every mode (Watch included).
 
 
 ## Auto: your hero fights by themselves (handy for big battles or one-handed play).
@@ -156,7 +156,7 @@ func _cycle_mode() -> void:
 func _cycle_group() -> void:
 	var groups := ["all", "infantry", "archers"]
 	_group = groups[(groups.find(_group) + 1) % groups.size()]
-	_group_btn.text = "Orders: " + {"all": "All", "infantry": "Infantry", "archers": "Archers"}[_group]
+	_group_btn.text = "Orders for: " + {"all": "All ›", "infantry": "Melee ›", "archers": "Archers ›"}[_group]
 	_group_btn.queue_redraw()
 	refresh_orders()
 
@@ -173,7 +173,7 @@ func _process(delta: float) -> void:
 	if battle.hero:
 		_hp_bar.max_value = battle.hero.max_hp
 		_hp_bar.value = maxf(battle.hero.hp, 0.0)
-	_status.text = "Your army %d   vs   Bandits %d" % [battle.team_count(0), battle.team_count(1)]
+	_status.text = "Your army %d   vs   Bandits left %d" % [battle.team_count(0), battle.team_count(1)]
 
 
 func _show_skirmish_result(res: Dictionary) -> void:
@@ -182,7 +182,7 @@ func _show_skirmish_result(res: Dictionary) -> void:
 	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You left the field"}[res["outcome"]]
 	var m := UITheme.modal(_root, title, 760)
 	var vb: VBoxContainer = m[1]
-	vb.add_child(UITheme.label("Bandits defeated: %d of %d   Time: %ds   Smoothness: %d fps" % [res["enemy_killed"], res["enemy_total"], int(res["duration"]), int(battle.average_fps())], 22))
+	vb.add_child(UITheme.label("Bandits defeated: %d of %d   Time: %ds   Smoothness: %d fps" % [res.get("enemy_beaten", res["enemy_killed"]), res["enemy_total"], int(res["duration"]), int(battle.average_fps())], 22))
 	vb.add_child(UITheme.label("Sandbox battles don't change your saved game.", 20, Color(0.45, 0.35, 0.3)))
 	var row := HBoxContainer.new()
 	vb.add_child(row)

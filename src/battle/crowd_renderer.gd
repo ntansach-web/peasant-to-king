@@ -32,7 +32,7 @@ func _ready() -> void:
 	_hp_fg = _mm(quad2, fgm, 64, true)
 	var arrow := _arrow_mesh()
 	_arrows = _mm(arrow, ChibiFactory.crowd_material(), 64)
-	_stones = _mm(Palette.sphere(0.09), Palette.mat(Color(0.45, 0.45, 0.45)), 32)
+	_stones = _mm(Palette.ball(0.09), Palette.mat(Color(0.45, 0.45, 0.45)), 32)
 	var arc_mat := StandardMaterial3D.new()
 	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -41,7 +41,7 @@ func _ready() -> void:
 	arc_mat.no_depth_test = false
 	_arcs = _mm(_arc_mesh(), arc_mat, MAX_ARCS, true)
 	var spark_mat := arc_mat.duplicate()
-	_sparks = _mm(Palette.sphere(0.07), spark_mat, MAX_SPARKS, true)
+	_sparks = _mm(Palette.ball(0.07), spark_mat, MAX_SPARKS, true)
 
 
 func _mm(mesh: Mesh, mat: Material, cap: int, colors := false) -> MultiMeshInstance3D:

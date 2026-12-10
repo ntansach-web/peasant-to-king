@@ -72,6 +72,8 @@ func setup(p_type: String, p_team: int, stats := {}) -> void:
 		scale = HERO_SCALE
 	elif type == "bandit_chief":
 		scale = 1.0
+	elif type == "bandit_brute":
+		scale = 0.88
 	radius = 0.44 * scale
 	attack_timer = randf_range(0.0, cooldown)
 

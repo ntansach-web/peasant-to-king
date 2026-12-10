@@ -11,7 +11,7 @@ signal battle_ended(result: Dictionary)
 
 const BASE_FIELD := Vector2(24.0, 16.0)   # half extents (x, z) for 10 a side
 const ORDERS := ["charge", "follow", "defend", "retreat"]
-const ORDER_NAMES := {"charge": "Charge!", "follow": "Follow me", "defend": "Hold here", "retreat": "Fall back"}
+const ORDER_NAMES := {"charge": "Charge! Attack the nearest bandits", "follow": "Follow me and fight near me", "defend": "Hold this spot and guard it", "retreat": "Fall back to our side"}
 
 var cfg := {}
 var autopilot := false          # hero driven by AI (tests)
@@ -39,6 +39,9 @@ var deployed: Array = []
 var fallen: Array = []
 var kills := {}
 var cap := 10
+var _perf_t := 0.0             # auto quality: watches the frame rate
+var _perf_frames := 0
+var quality_drops := 0
 var field := BASE_FIELD
 var crowd: CrowdRenderer
 var fps_samples: Array = []
@@ -90,6 +93,34 @@ func _process(delta: float) -> void:
 	crowd.update_all(delta, cam)
 	if elapsed > 2.0 and fps_samples.size() < 600:
 		fps_samples.append(Engine.get_frames_per_second())
+	_auto_quality(delta)
+
+
+## If the battle runs slowly, lower the cost on the fly: first sharper-vs-faster
+## graphics, then fewer soldiers on the field at once (the rest wait as reserves).
+func _auto_quality(delta: float) -> void:
+	if elapsed < 2.0 or cfg.get("no_hud", false):
+		return
+	_perf_t += delta
+	_perf_frames += 1
+	if _perf_t < 3.0:
+		return
+	var fps := _perf_frames / _perf_t
+	_perf_t = 0.0
+	_perf_frames = 0
+	if fps >= 22.0:
+		return
+	if not GameState.fast_graphics:
+		GameState.fast_graphics = true
+		GameState.apply_graphics(get_viewport())
+	elif cap > 12:
+		cap = maxi(12, int(cap * 0.7))
+		GameState.auto_cap = mini(GameState.auto_cap, cap)
+	else:
+		return
+	quality_drops += 1
+	if hud:
+		announce("Lowering detail to keep things smooth")
 
 
 # ------------------------------------------------------------------ setup
@@ -191,7 +222,7 @@ func set_mode(m: String) -> void:
 	cam_zoom = clampf(0.85 + field.x / BASE_FIELD.x * 0.2, 1.0, 1.5) if m == "hero" else clampf(1.4 * field.x / BASE_FIELD.x, 1.6, 3.5)
 	if hud:
 		hud.refresh_mode()
-	announce({"hero": "Hero mode: you fight!", "commander": "Commander mode: lead your army", "spectator": "Spectator mode: enjoy the view"}[m])
+	announce({"hero": "Hero mode: you fight! (tap Mode to switch)", "commander": "Lead mode: your hero fights alone, you give orders", "spectator": "Watch mode: sit back. Tap Mode again to give orders"}[m])
 
 
 func player_controls_hero() -> bool:
@@ -287,8 +318,11 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 		u.face(u.velocity)
 		return
 	var mode := "charge"
+	var sprint := 1.0
 	if u.team == 0 and not u.is_hero:
 		mode = orders[group_of(u)]
+		if mode == "charge" and u.target and u.target.is_active():
+			sprint = 1.2
 		if (mode == "follow" or mode == "guard") and (hero == null or not hero.is_active()):
 			mode = "charge"
 	elif u.is_hero and not autopilot:
@@ -311,6 +345,11 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 	if u.retarget_timer <= 0.0 or u.target == null or not u.target.is_active():
 		u.retarget_timer = 0.35 + rng.randf() * 0.25
 		u.target = _nearest(u, enemies, engage)
+		if u.type == "bandit_scout":
+			# scouts slip past the front line to hunt archers
+			var r := _nearest_ranged(u, enemies, 22.0)
+			if r:
+				u.target = r
 	if u.target and u.target.is_active():
 		var to := u.target.position - u.position
 		to.y = 0
@@ -319,7 +358,7 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 		if mode == "defend" and not u.ranged and u.position.distance_to(goal) > 7.0:
 			u.target = null
 		elif d > u.attack_range:
-			u.velocity = to / maxf(d, 0.001) * u.speed
+			u.velocity = to / maxf(d, 0.001) * u.speed * sprint
 			u.face(to)
 			return
 		else:
@@ -405,6 +444,19 @@ func _nearest(u: BattleUnit, list: Array, max_d: float) -> BattleUnit:
 	return best
 
 
+func _nearest_ranged(u: BattleUnit, list: Array, max_d: float) -> BattleUnit:
+	var best: BattleUnit = null
+	var best_d := max_d * max_d
+	for e in list:
+		if not e.ranged or not e.is_active():
+			continue
+		var d: float = u.position.distance_squared_to(e.position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
 func _nearest_linear(u: BattleUnit, list: Array, max_d: float) -> BattleUnit:
 	var best: BattleUnit = null
 	var best_d := max_d * max_d
@@ -426,7 +478,7 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 		var p := Projectile.new()
 		var dist := u.position.distance_to(t.position)
 		var miss := rng.randf() < 0.15 + 0.15 * dist / u.attack_range
-		p.setup(u, t, dmg, miss, u.type == "archer")
+		p.setup(u, t, dmg, miss, u.type == "archer" or u.type == "bandit_archer")
 		projectiles.append(p)
 		_sound("bow", u.position, -8.0, 0.07)
 	else:
@@ -448,7 +500,8 @@ func _hit(attacker: BattleUnit, t: BattleUnit, dmg: float) -> void:
 		var away := t.position - attacker.position
 		away.y = 0
 		if away.length() > 0.01:
-			t.position += away.normalized() * (0.45 if attacker.is_hero else 0.18) / t.scale
+			var kb := 0.45 if attacker.is_hero else (0.7 if attacker.type == "bandit_brute" else 0.18)
+			t.position += away.normalized() * kb / t.scale
 	var hero_hit := (attacker != null and attacker.is_hero) or t.is_hero
 	_sound("clang" if t.armor >= 2.0 else "hit", t.position, 0.0 if hero_hit else -4.0, 0.0 if hero_hit else 0.06)
 	if hero_hit:
@@ -608,7 +661,9 @@ func _finish(o: String) -> void:
 
 
 func make_result() -> Dictionary:
-	return {"outcome": outcome, "enemy_killed": enemy_killed, "enemy_total": enemy_total,
+	# Bandits that ran away count as beaten too, so every screen agrees.
+	var beaten := enemy_total if outcome == "victory" else enemy_killed
+	return {"outcome": outcome, "enemy_killed": enemy_killed, "enemy_beaten": beaten, "enemy_total": enemy_total,
 		"fallen": fallen.duplicate(), "kills": kills.duplicate(), "deployed": deployed.duplicate(),
 		"hero_kills": hero_kills, "hero_down": hero_down, "duration": elapsed}
 

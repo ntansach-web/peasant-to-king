@@ -32,7 +32,7 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 	t.add_theme_constant_override("outline_size", 10)
 	t.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.35))
 	bv.add_child(t)
-	var sub := "Bandits beaten: %d of %d" % [res["enemy_killed"], res["enemy_total"]]
+	var sub := "Bandits beaten: %d of %d" % [res.get("enemy_beaten", res["enemy_killed"]), res["enemy_total"]]
 	if res["outcome"] == "defeat":
 		sub = "They took %d gold. You wake up near %s." % [summary["gold_lost"], WorldDefs.nearest_town(GameState.party_pos)["name"]]
 	elif res["outcome"] == "fled":

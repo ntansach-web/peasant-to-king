@@ -437,7 +437,7 @@ static func forest(parent: Node3D, points: Array) -> void:
 	var crown := MultiMesh.new()
 	crown.transform_format = MultiMesh.TRANSFORM_3D
 	crown.use_colors = true
-	crown.mesh = Palette.sphere(0.8)
+	crown.mesh = Palette.ball(0.8)
 	crown.instance_count = points.size() * 3
 	var blobs := [Vector3(0, 1.75, 0), Vector3(-0.5, 1.35, 0.2), Vector3(0.5, 1.4, -0.15)]
 	var blob_scale := [1.0, 0.72, 0.68]
@@ -493,7 +493,7 @@ static func meadow(parent: Node3D, half: Vector2, seed_val: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
 	var area := half.x * half.y
-	var flat := Palette.cyl(1.0, 1.0, 0.01, 12)
+	var flat := Palette.cyl(1.0, 1.0, 0.01, 8)
 	var patches: Array = []
 	for i in int(area / 25.0):
 		var p := Vector3(rng.randf_range(-half.x - 6, half.x + 6), 0.005 + i * 0.0001, rng.randf_range(-half.y - 6, half.y + 6))
@@ -507,20 +507,20 @@ static func meadow(parent: Node3D, half: Vector2, seed_val: int) -> void:
 		patches.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.6, 2.4), 1, rng.randf_range(1.2, 1.8))), Vector3(x, 0.012, z)), Color(0.80, 0.66, 0.45)])
 		z += 0.9
 	_scatter(parent, flat, patches, _vc_mat())
-	var tuft := Palette.cyl(0.0, 0.11, 0.22, 5)
+	var tuft := Palette.cyl(0.0, 0.11, 0.22, 4)
 	var tufts: Array = []
-	for i in int(area * 1.2):
+	for i in mini(int(area * 0.6), 1400):
 		var p := Vector3(rng.randf_range(-half.x - 4, half.x + 4), 0.14, rng.randf_range(-half.y - 4, half.y + 4))
 		var g := rng.randf_range(0.66, 0.85)
 		var ts := rng.randf_range(0.7, 1.3)
 		tufts.append([Transform3D(Basis().scaled(Vector3(ts * 1.4, ts, ts * 1.4)), p - Vector3(0, 0.04, 0)), Color(0.42, g, 0.30)])
 	_scatter(parent, tuft, tufts, _vc_mat())
 	var flowers: Array = []
-	for i in int(area * 0.15):
+	for i in mini(int(area * 0.12), 300):
 		var p := Vector3(rng.randf_range(-half.x, half.x), 0.1, rng.randf_range(-half.y, half.y))
 		var c: Color = [Color(1, 0.9, 0.3), Color(1, 0.6, 0.8), Color.WHITE, Color(0.7, 0.75, 1.0)][i % 4]
 		flowers.append([Transform3D(Basis(), p), c])
-	_scatter(parent, Palette.sphere(0.09), flowers, _vc_mat())
+	_scatter(parent, Palette.ball(0.09), flowers, _vc_mat())
 	var bushes: Array = []
 	for i in int(area / 30.0):
 		var c := Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y * 0.8, half.y * 0.8))
@@ -530,7 +530,7 @@ static func meadow(parent: Node3D, half: Vector2, seed_val: int) -> void:
 	for i in int(area / 60.0):
 		var c := Vector3(rng.randf_range(-half.x, half.x), 0.15, rng.randf_range(-half.y, half.y))
 		bushes.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.5, 0.9), 0.45, rng.randf_range(0.4, 0.7))), c), Color(0.66, 0.66, 0.68)])
-	_scatter(parent, Palette.sphere(0.8), bushes, _vc_mat())
+	_scatter(parent, Palette.ball(0.8), bushes, _vc_mat())
 	var trees: Array = []
 	var n := int((half.x + half.y) * 2.2)
 	for i in n:

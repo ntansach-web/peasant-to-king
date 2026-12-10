@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -439,9 +439,26 @@ func test_skirmish_config() -> void:
 	GameState.pending_battle = {"skirmish": true, "size": 100}
 	var c := GameState.make_battle_config()
 	check(c["friendly"].size() == 100, "sandbox gives you 100 soldiers")
-	check(c["enemy"].size() == 130, "sandbox horde is a bit bigger")
+	check(c["enemy"].size() == 100, "sandbox sides are equal")
+	check(c["battle_size"] <= GameState.effective_battle_size(), "sandbox only fields the safe number at once; the rest reinforce")
 	check(c.get("skirmish", false), "sandbox flagged so the save is untouched")
 	GameState.pending_battle = {}
+
+
+func test_playtest_fixes() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	var kinds := {}
+	for t in Balance.bandit_composition(40, r):
+		kinds[t] = true
+	check(kinds.has("bandit_archer") and kinds.has("bandit_brute") and kinds.has("bandit_scout") and kinds.has("bandit_chief"), "big gangs mix archers, brutes, scouts and a boss")
+	check(TroopDefs.get_def("peasant")["upgrade_xp"] <= Balance.XP_PER_BATTLE + Balance.XP_PER_KILL, "a peasant who lands a kill can upgrade after one fight")
+	var b := Battle.new()
+	b.outcome = "victory"
+	b.enemy_total = 6
+	b.enemy_killed = 4
+	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
+	b.free()
 
 
 func test_auto_battle_size() -> void:

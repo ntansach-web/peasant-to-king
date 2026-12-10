@@ -23,6 +23,7 @@ var stats := {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 
 # Settings (saved too)
 var battle_size := Balance.DEFAULT_BATTLE_SIZE   # 0 = Auto
+var hint_shown := false                           # first-run walking hint (per session)
 var auto_cap := 60                                # learned from real frame rates
 var fast_graphics := true
 
@@ -38,7 +39,9 @@ func _ready() -> void:
 	rng.randomize()
 	var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
 	fast_graphics = phone
-	auto_cap = 50 if phone else 120
+	# Start careful: browsers on weak PCs may even fall back to software
+	# rendering. Auto grows after battles that run smoothly.
+	auto_cap = 25 if phone else (30 if OS.has_feature("web") else 60)
 
 
 func new_game() -> void:
@@ -272,7 +275,7 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 		summary["gold"] = g
 		remove_bandit(bandit_id)
 		stats["battles_won"] += 1
-		stats["bandits_defeated"] += int(res.get("enemy_killed", 0))
+		stats["bandits_defeated"] += int(res.get("enemy_beaten", res.get("enemy_killed", 0)))
 	else:
 		var b := get_bandit(bandit_id)
 		if not b.is_empty():
@@ -311,9 +314,11 @@ func _skirmish_config(n: int) -> Dictionary:
 		var r := srng.randf()
 		friendly.append({"type": "swordsman" if r < 0.45 else ("archer" if r < 0.75 else "peasant"), "soldier_id": -1})
 	var enemy: Array = []
-	for t in Balance.bandit_composition(int(n * 1.3), srng):
+	for t in Balance.bandit_composition(n, srng):
 		enemy.append({"type": t, "soldier_id": -1})
-	return {"friendly": friendly, "enemy": enemy, "battle_size": n * 2, "skirmish": true,
+	# Equal sides. Only `effective_battle_size()` fight at once per side; the
+	# rest march in as reinforcements, so huge armies stay smooth.
+	return {"friendly": friendly, "enemy": enemy, "battle_size": mini(n, effective_battle_size()), "skirmish": true,
 		"hero": {"hp": 400, "damage": 24, "level": 5}}
 
 

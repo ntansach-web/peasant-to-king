@@ -49,11 +49,23 @@ static func bandit_party_size(day: float, rng: RandomNumberGenerator) -> int:
 
 
 static func bandit_composition(size: int, rng: RandomNumberGenerator) -> Array:
+	# Mixed gangs so orders matter: archers to rush, brutes to hold off,
+	# scouts that dash for your archers, and a boss leading big gangs.
 	var troops: Array = []
 	if size >= 8:
 		troops.append("bandit_chief")
 	while troops.size() < size:
-		troops.append("bandit_slinger" if rng.randf() < 0.3 else "bandit")
+		var r := rng.randf()
+		var t := "bandit"
+		if r < 0.2:
+			t = "bandit_archer"
+		elif r < 0.3:
+			t = "bandit_slinger"
+		elif r < 0.42 and size >= 4:
+			t = "bandit_brute"
+		elif r < 0.54 and size >= 4:
+			t = "bandit_scout"
+		troops.append(t)
 	return troops
 
 

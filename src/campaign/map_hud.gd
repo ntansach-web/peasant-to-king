@@ -50,14 +50,14 @@ func _ready() -> void:
 	var right := HBoxContainer.new()
 	right.anchor_left = 1.0
 	right.anchor_right = 1.0
-	right.offset_left = -330
+	right.offset_left = -370
 	right.offset_right = -16
 	right.offset_top = 12
 	right.alignment = BoxContainer.ALIGNMENT_END
 	_root.add_child(right)
-	_party_btn = UITheme.button("Party", open_party, UITheme.BLUE, Vector2(150, 64))
+	_party_btn = UITheme.button("Army", open_party, UITheme.BLUE, Vector2(150, 64))
 	right.add_child(_party_btn)
-	right.add_child(UITheme.button("Menu", open_menu, Color(0.45, 0.4, 0.38), Vector2(120, 64)))
+	right.add_child(UITheme.button("Menu/Save", open_menu, Color(0.45, 0.4, 0.38), Vector2(160, 64)))
 
 	var zoom := VBoxContainer.new()
 	zoom.anchor_left = 1.0
@@ -87,16 +87,45 @@ func _ready() -> void:
 		open_party.call_deferred()
 	if not GameState.last_summary.is_empty():
 		GameState.last_summary = {}
-		toast("Tip: open Party to upgrade soldiers with enough EXP" if GameState.roster.ready_to_upgrade_count() > 0 else "")
+		toast("Tip: open Army to upgrade soldiers with enough EXP" if GameState.roster.ready_to_upgrade_count() > 0 else "")
+	elif GameState.stats["battles_won"] == 0 and GameState.day < 1.5 and not GameState.hint_shown:
+		GameState.hint_shown = true
+		toast("Drag the joystick, tap the map, or use WASD to walk.\nVisit a town to recruit peasants, then beat the bandits!", 9.0)
+
+
+var move_target = null    # Vector2 on the map, set by tapping/clicking the ground
+
+
+## Tap or click on the map to walk there (mouse clicks on buttons never get here).
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if map.paused or joystick.is_active() or joystick.get_global_rect().has_point(event.position):
+		return
+	var from := map.cam.project_ray_origin(event.position)
+	var dir := map.cam.project_ray_normal(event.position)
+	if absf(dir.y) < 0.001:
+		return
+	var hit := from + dir * (-from.y / dir.y)
+	move_target = Vector2(hit.x, hit.z)
 
 
 func get_move() -> Vector2:
 	var v: Vector2 = joystick.output
+	if v != Vector2.ZERO:
+		move_target = null
+	elif move_target != null:
+		var to: Vector2 = move_target - GameState.party_pos
+		if to.length() < 0.6:
+			move_target = null
+		else:
+			v = to.normalized()
 	var k := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 	if k != Vector2.ZERO:
 		v = k.normalized()
+		move_target = null
 	return v
 
 
@@ -106,12 +135,13 @@ func _process(delta: float) -> void:
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 	map.paused = UITheme.any_modal_open(get_tree())
 	if map.paused:
+		move_target = null
 		joystick.release()
 
 
-func toast(text: String) -> void:
+func toast(text: String, secs := 3.0) -> void:
 	_toast.text = text
-	_toast_t = 3.0 if text != "" else 0.0
+	_toast_t = secs if text != "" else 0.0
 
 
 func _refresh() -> void:
@@ -120,7 +150,7 @@ func _refresh() -> void:
 	_info.text = "Day %d   Troops %d  " % [int(GameState.day), GameState.roster.count()]
 	_lvl_lbl.text = "Lv %d" % GameState.hero["level"]
 	var ready := GameState.roster.ready_to_upgrade_count()
-	_party_btn.text = "Party (%d up!)" % ready if ready > 0 else "Party"
+	_party_btn.text = "Army (%d up!)" % ready if ready > 0 else "Army"
 	if is_instance_valid(_party_btn):
 		_party_btn.custom_minimum_size.x = 210 if ready > 0 else 150
 
@@ -169,7 +199,7 @@ func open_menu() -> void:
 		var ok := GameState.save_game()
 		root.queue_free()
 		toast("Game saved!" if ok else "Could not save, sorry"), UITheme.BLUE))
-	var load_btn := UITheme.button("Load last save", func():
+	var load_btn := UITheme.button("Continue from last save", func():
 		root.queue_free()
 		if GameState.load_game():
 			GameState.scene_requested.emit("map")
@@ -186,7 +216,7 @@ func open_menu() -> void:
 		update_size.call())
 	vb.add_child(size_btn)
 	var gfx_btn := UITheme.button("", func(): pass, UITheme.ACCENT)
-	var update_gfx := func(): gfx_btn.text = "Graphics: %s" % ("Fast (battery friendly)" if GameState.fast_graphics else "Sharp")
+	var update_gfx := func(): gfx_btn.text = "Graphics: %s" % ("Fast (smoother, softer picture)" if GameState.fast_graphics else "Sharp (crisper, slower)")
 	update_gfx.call()
 	gfx_btn.pressed.connect(func():
 		GameState.fast_graphics = not GameState.fast_graphics

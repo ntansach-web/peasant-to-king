@@ -16,6 +16,10 @@ const STRAW := Color(0.95, 0.82, 0.42)
 const STONE := Color(0.70, 0.70, 0.74)
 const WALL := Color(0.98, 0.93, 0.80)
 
+## When true, primitives are built with very few segments. Crowd soldiers are
+## baked in this mode: hundreds of them must stay cheap on weak phones/PCs.
+static var low := false
+
 static var _mats := {}
 static var _meshes := {}
 
@@ -38,13 +42,13 @@ static func mat(c: Color, unshaded := false) -> StandardMaterial3D:
 
 
 static func sphere(r: float) -> SphereMesh:
-	var key := "sphere%.3f" % r
+	var key := "sphere%.3f%s" % [r, low]
 	if not _meshes.has(key):
 		var m := SphereMesh.new()
 		m.radius = r
 		m.height = r * 2.0
-		m.radial_segments = 16
-		m.rings = 8
+		m.radial_segments = 7 if low else 16
+		m.rings = 3 if low else 8
 		_meshes[key] = m
 	return _meshes[key]
 
@@ -72,6 +76,8 @@ static func box(size: Vector3) -> BoxMesh:
 
 
 static func cyl(top: float, bottom: float, h: float, seg := 12) -> CylinderMesh:
+	if low:
+		seg = mini(seg, 6)
 	var key := "cyl%.3f_%.3f_%.3f_%d" % [top, bottom, h, seg]
 	if not _meshes.has(key):
 		var m := CylinderMesh.new()
@@ -85,25 +91,25 @@ static func cyl(top: float, bottom: float, h: float, seg := 12) -> CylinderMesh:
 
 
 static func capsule(r: float, h: float) -> CapsuleMesh:
-	var key := "cap%.3f_%.3f" % [r, h]
+	var key := "cap%.3f_%.3f%s" % [r, h, low]
 	if not _meshes.has(key):
 		var m := CapsuleMesh.new()
 		m.radius = r
 		m.height = h
-		m.radial_segments = 14
-		m.rings = 4
+		m.radial_segments = 7 if low else 14
+		m.rings = 1 if low else 4
 		_meshes[key] = m
 	return _meshes[key]
 
 
 static func torus(inner: float, outer: float) -> TorusMesh:
-	var key := "tor%.3f_%.3f" % [inner, outer]
+	var key := "tor%.3f_%.3f%s" % [inner, outer, low]
 	if not _meshes.has(key):
 		var m := TorusMesh.new()
 		m.inner_radius = inner
 		m.outer_radius = outer
-		m.rings = 20
-		m.ring_segments = 6
+		m.rings = 9 if low else 20
+		m.ring_segments = 3 if low else 6
 		_meshes[key] = m
 	return _meshes[key]
 
