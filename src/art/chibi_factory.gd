@@ -1,0 +1,116 @@
+class_name ChibiFactory
+## Builds cute chibi characters out of primitive shapes (no external assets).
+## Returned node layout:
+##   Chibi (Node3D)  - root, faces -Z
+##     Shadow, Ring  - ground decals
+##     Body (Node3D) - bobs while walking
+##       Arm (Node3D) - weapon pivot, rotated for attack swings
+
+const OUTFITS := {
+	"hero":           {"tunic": Color(0.20, 0.45, 0.95), "hat": "circlet", "cape": Color(0.85, 0.15, 0.20), "shield": true},
+	"peasant":        {"tunic": Color(0.62, 0.78, 0.95), "hat": "straw"},
+	"swordsman":      {"tunic": Color(0.22, 0.42, 0.85), "hat": "helmet", "shield": true},
+	"archer":         {"tunic": Color(0.25, 0.62, 0.35), "hat": "hood"},
+	"bandit":         {"tunic": Color(0.55, 0.38, 0.26), "hat": "bandana"},
+	"bandit_slinger": {"tunic": Color(0.62, 0.50, 0.30), "hat": "bandana"},
+	"bandit_chief":   {"tunic": Color(0.40, 0.22, 0.18), "hat": "horns", "cape": Color(0.25, 0.20, 0.18)},
+}
+
+
+static func build(type: String, team: int, show_ring := true) -> Node3D:
+	var outfit: Dictionary = OUTFITS.get(type, OUTFITS["peasant"])
+	var root := Node3D.new()
+	root.name = "Chibi"
+	var team_col := Palette.FRIEND if team == 0 else Palette.ENEMY
+
+	Palette.part(root, Palette.cyl(0.42, 0.42, 0.02), Color(0, 0, 0, 0.28), Vector3(0, 0.02, 0), Vector3.ONE, Vector3.ZERO, true).name = "Shadow"
+	if show_ring:
+		Palette.part(root, Palette.torus(0.44, 0.52), team_col, Vector3(0, 0.04, 0), Vector3(1, 0.3, 1), Vector3.ZERO, true).name = "Ring"
+
+	var body := Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+	# feet
+	Palette.part(body, Palette.sphere(0.11), Color(0.30, 0.22, 0.16), Vector3(-0.13, 0.09, 0))
+	Palette.part(body, Palette.sphere(0.11), Color(0.30, 0.22, 0.16), Vector3(0.13, 0.09, 0))
+	# torso
+	Palette.part(body, Palette.capsule(0.28, 0.72), outfit["tunic"], Vector3(0, 0.46, 0))
+	Palette.part(body, Palette.cyl(0.29, 0.29, 0.06), Color(0.35, 0.25, 0.15), Vector3(0, 0.36, 0)) # belt
+	# head
+	var head_y := 1.02
+	Palette.part(body, Palette.sphere(0.38), Palette.SKIN, Vector3(0, head_y, 0))
+	Palette.part(body, Palette.sphere(0.055), Palette.EYE, Vector3(-0.13, head_y + 0.03, -0.34), Vector3(1, 1.3, 0.6))
+	Palette.part(body, Palette.sphere(0.055), Palette.EYE, Vector3(0.13, head_y + 0.03, -0.34), Vector3(1, 1.3, 0.6))
+	Palette.part(body, Palette.sphere(0.018), Color.WHITE, Vector3(-0.115, head_y + 0.06, -0.375), Vector3.ONE, Vector3.ZERO, true)
+	Palette.part(body, Palette.sphere(0.018), Color.WHITE, Vector3(0.145, head_y + 0.06, -0.375), Vector3.ONE, Vector3.ZERO, true)
+	Palette.part(body, Palette.sphere(0.06), Palette.CHEEK, Vector3(-0.22, head_y - 0.08, -0.28), Vector3(1, 0.6, 0.5))
+	Palette.part(body, Palette.sphere(0.06), Palette.CHEEK, Vector3(0.22, head_y - 0.08, -0.28), Vector3(1, 0.6, 0.5))
+	_add_hat(body, outfit["hat"], head_y)
+	if outfit.has("cape"):
+		Palette.part(body, Palette.box(Vector3(0.5, 0.7, 0.05)), outfit["cape"], Vector3(0, 0.5, 0.3), Vector3.ONE, Vector3(-10, 0, 0))
+	if outfit.get("shield", false):
+		Palette.part(body, Palette.cyl(0.24, 0.24, 0.05), team_col, Vector3(-0.36, 0.5, -0.05), Vector3.ONE, Vector3(0, 0, 90))
+		Palette.part(body, Palette.sphere(0.06), Palette.GOLD, Vector3(-0.39, 0.5, -0.05))
+
+	var arm := Node3D.new()
+	arm.name = "Arm"
+	arm.position = Vector3(0.33, 0.55, 0)
+	body.add_child(arm)
+	Palette.part(arm, Palette.sphere(0.09), Palette.SKIN, Vector3.ZERO)
+	_add_weapon(arm, TroopDefs.get_def(type)["weapon"])
+
+	if type == "bandit_chief":
+		root.scale = Vector3.ONE * 1.2
+	return root
+
+
+static func _add_hat(body: Node3D, hat: String, y: float) -> void:
+	match hat:
+		"straw":
+			Palette.part(body, Palette.cyl(0.52, 0.52, 0.04), Palette.STRAW, Vector3(0, y + 0.3, 0))
+			Palette.part(body, Palette.cyl(0.2, 0.26, 0.2), Palette.STRAW, Vector3(0, y + 0.41, 0))
+			Palette.part(body, Palette.cyl(0.265, 0.265, 0.05), Color(0.85, 0.3, 0.3), Vector3(0, y + 0.34, 0))
+		"helmet":
+			Palette.part(body, Palette.sphere(0.41), Palette.STEEL, Vector3(0, y + 0.1, 0.02), Vector3(1, 0.75, 1))
+			Palette.part(body, Palette.box(Vector3(0.06, 0.2, 0.06)), Palette.STEEL, Vector3(0, y + 0.0, -0.39))
+			Palette.part(body, Palette.sphere(0.07), Color(0.9, 0.2, 0.2), Vector3(0, y + 0.44, 0.05), Vector3(0.6, 1.4, 1.6))
+		"hood":
+			Palette.part(body, Palette.sphere(0.4), Color(0.2, 0.5, 0.28), Vector3(0, y + 0.12, 0.06), Vector3(1, 0.8, 1))
+			Palette.part(body, Palette.cyl(0.0, 0.22, 0.4), Color(0.2, 0.5, 0.28), Vector3(0, y + 0.42, 0.1), Vector3.ONE, Vector3(-25, 0, 0))
+			Palette.part(body, Palette.box(Vector3(0.03, 0.3, 0.08)), Color(0.95, 0.3, 0.3), Vector3(0.18, y + 0.45, 0.12), Vector3.ONE, Vector3(-30, 0, -20))
+		"bandana":
+			Palette.part(body, Palette.sphere(0.4), Color(0.85, 0.2, 0.2), Vector3(0, y + 0.12, 0.03), Vector3(1, 0.7, 1))
+			Palette.part(body, Palette.box(Vector3(0.08, 0.06, 0.25)), Color(0.85, 0.2, 0.2), Vector3(0.05, y + 0.05, 0.42), Vector3.ONE, Vector3(30, 20, 0))
+			Palette.part(body, Palette.box(Vector3(0.62, 0.1, 0.1)), Color(0.15, 0.12, 0.12), Vector3(0, y + 0.03, -0.27))
+		"horns":
+			Palette.part(body, Palette.sphere(0.41), Color(0.45, 0.45, 0.5), Vector3(0, y + 0.1, 0.02), Vector3(1, 0.75, 1))
+			Palette.part(body, Palette.cyl(0.0, 0.08, 0.35), Color(0.98, 0.95, 0.85), Vector3(-0.35, y + 0.3, 0), Vector3.ONE, Vector3(0, 0, 40))
+			Palette.part(body, Palette.cyl(0.0, 0.08, 0.35), Color(0.98, 0.95, 0.85), Vector3(0.35, y + 0.3, 0), Vector3.ONE, Vector3(0, 0, -40))
+		"circlet":
+			Palette.part(body, Palette.sphere(0.4), Color(0.45, 0.28, 0.15), Vector3(0, y + 0.1, 0.05), Vector3(1, 0.8, 1))
+			Palette.part(body, Palette.torus(0.33, 0.4), Palette.GOLD, Vector3(0, y + 0.25, 0), Vector3(1, 1.4, 1))
+			Palette.part(body, Palette.sphere(0.06), Color(0.3, 0.7, 1.0), Vector3(0, y + 0.27, -0.37))
+
+
+static func _add_weapon(arm: Node3D, weapon: String) -> void:
+	match weapon:
+		"sword":
+			Palette.part(arm, Palette.box(Vector3(0.08, 0.6, 0.03)), Palette.STEEL, Vector3(0, 0.38, -0.05))
+			Palette.part(arm, Palette.box(Vector3(0.26, 0.05, 0.06)), Palette.GOLD, Vector3(0, 0.08, -0.05))
+		"pitchfork":
+			Palette.part(arm, Palette.cyl(0.025, 0.025, 1.1), Palette.WOOD, Vector3(0, 0.3, -0.05))
+			for x in [-0.07, 0.0, 0.07]:
+				Palette.part(arm, Palette.cyl(0.012, 0.012, 0.22), Palette.STEEL, Vector3(x, 0.92, -0.05))
+			Palette.part(arm, Palette.box(Vector3(0.18, 0.03, 0.03)), Palette.STEEL, Vector3(0, 0.82, -0.05))
+		"bow":
+			Palette.part(arm, Palette.box(Vector3(0.04, 0.45, 0.04)), Palette.WOOD, Vector3(0, 0.22, -0.16), Vector3.ONE, Vector3(25, 0, 0))
+			Palette.part(arm, Palette.box(Vector3(0.04, 0.45, 0.04)), Palette.WOOD, Vector3(0, -0.18, -0.16), Vector3.ONE, Vector3(-25, 0, 0))
+			Palette.part(arm, Palette.box(Vector3(0.01, 0.8, 0.01)), Color.WHITE, Vector3(0, 0.02, -0.04), Vector3.ONE, Vector3.ZERO, true)
+		"club":
+			Palette.part(arm, Palette.cyl(0.1, 0.04, 0.6), Palette.WOOD, Vector3(0, 0.3, -0.05))
+		"sling":
+			Palette.part(arm, Palette.box(Vector3(0.02, 0.35, 0.02)), Color(0.4, 0.3, 0.2), Vector3(0, 0.15, -0.05))
+			Palette.part(arm, Palette.sphere(0.06), Color(0.5, 0.5, 0.5), Vector3(0, 0.33, -0.05))
+		"axe":
+			Palette.part(arm, Palette.cyl(0.03, 0.03, 0.8), Palette.WOOD, Vector3(0, 0.35, -0.05))
+			Palette.part(arm, Palette.box(Vector3(0.28, 0.22, 0.04)), Palette.STEEL, Vector3(0.1, 0.65, -0.05))

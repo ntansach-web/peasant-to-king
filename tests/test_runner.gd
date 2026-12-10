@@ -1,0 +1,446 @@
+extends Node
+## Headless gameplay tests. Run:
+##   godot --headless --path . res://tests/test_runner.tscn
+## Exits with code 0 when everything passes.
+
+var failures: Array = []
+var passes := 0
+var current := ""
+const TEST_SAVE := "user://test_save.json"
+
+
+func _ready() -> void:
+	await get_tree().process_frame
+	var tests := [
+		"test_roster_upgrade_rules", "test_roster_serialization", "test_recruit_costs_gold",
+		"test_upgrade_costs_gold", "test_time_refills_and_spawns", "test_save_load_roundtrip",
+		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
+		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
+		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
+		"test_bandits_rout", "test_group_orders_and_modes", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
+	]
+	for t in tests:
+		current = t
+		GameState.new_game()
+		await call(t)
+	_cleanup_modals()
+	print("\n==== %d checks passed, %d failed ====" % [passes, failures.size()])
+	for f in failures:
+		print("FAIL: ", f)
+	GameState.delete_save(TEST_SAVE)
+	get_tree().quit(1 if failures.size() > 0 else 0)
+
+
+func check(cond: bool, msg: String) -> void:
+	if cond:
+		passes += 1
+	else:
+		failures.append("%s: %s" % [current, msg])
+
+
+func _cleanup_modals() -> void:
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+
+
+# ------------------------------------------------------------ roster & economy
+
+func test_roster_upgrade_rules() -> void:
+	var r := Roster.new()
+	var s: Dictionary = r.add("peasant", 1)[0]
+	check(not r.upgrade(s["id"], "swordsman"), "cannot upgrade without EXP")
+	r.add_xp(s["id"], 30)
+	check(r.is_ready_to_upgrade(s), "ready at 30 EXP")
+	check(not r.upgrade(s["id"], "bandit"), "invalid upgrade target refused")
+	check(r.upgrade(s["id"], "archer"), "upgrade to archer works")
+	check(r.get_soldier(s["id"])["type"] == "archer", "type changed")
+	check(not r.is_ready_to_upgrade(r.get_soldier(s["id"])), "archer has no further upgrade yet")
+
+
+func test_roster_serialization() -> void:
+	var r := Roster.new()
+	r.add("peasant", 3)
+	r.add("archer", 2)
+	var json := JSON.stringify(r.to_data())
+	var r2 := Roster.new()
+	r2.from_data(JSON.parse_string(json))
+	check(r2.count() == 5, "roundtrip keeps 5 soldiers")
+	check(r2.count_by_type().get("archer", 0) == 2, "roundtrip keeps types")
+	check(typeof(r2.soldiers[0]["id"]) == TYPE_INT, "ids are ints after JSON")
+	check(r2.next_id == r.next_id, "next_id preserved")
+
+
+func test_recruit_costs_gold() -> void:
+	GameState.gold = 35
+	var before := GameState.roster.count()
+	var got := GameState.recruit("brindleford", 99)
+	check(got == 3, "35 gold buys 3 peasants at 10g (got %d)" % got)
+	check(GameState.gold == 5, "gold left 5 (got %d)" % GameState.gold)
+	check(GameState.roster.count() == before + 3, "roster grew by 3")
+	check(GameState.recruits_available("brindleford") == 5, "stock reduced to 5")
+	GameState.gold = 1000
+	GameState.recruit("brindleford", 99)
+	check(GameState.recruits_available("brindleford") == 0, "cannot exceed stock")
+
+
+func test_upgrade_costs_gold() -> void:
+	var s: Dictionary = GameState.roster.soldiers[0]
+	s["xp"] = 30
+	GameState.gold = 10
+	check(not GameState.upgrade_soldier(s["id"], "swordsman"), "not enough gold refuses upgrade")
+	GameState.gold = 50
+	check(GameState.upgrade_soldier(s["id"], "swordsman"), "upgrade with gold works")
+	check(GameState.gold == 30, "upgrade cost 20 gold")
+
+
+func test_time_refills_and_spawns() -> void:
+	GameState.settlements["oakhaven"]["recruits"] = 0
+	GameState.bandits.clear()
+	GameState.advance_time(1.0)
+	check(GameState.recruits_available("oakhaven") == 1, "a recruit arrives each day")
+	check(GameState.bandits.size() == 1, "bandit party respawns when below max")
+
+
+func test_save_load_roundtrip() -> void:
+	GameState.gold = 777
+	GameState.day = 5.5
+	GameState.hero["level"] = 3
+	GameState.roster.add("archer", 2)
+	GameState.party_pos = Vector2(12.5, -3.0)
+	GameState.battle_size = 20
+	var bandit_count := GameState.bandits.size()
+	check(GameState.save_game(TEST_SAVE), "save succeeds")
+	GameState.new_game()
+	check(GameState.load_game(TEST_SAVE), "load succeeds")
+	check(GameState.gold == 777, "gold restored")
+	check(is_equal_approx(GameState.day, 5.5), "day restored")
+	check(GameState.hero["level"] == 3, "hero level restored")
+	check(GameState.roster.count_by_type().get("archer", 0) == 2, "archers restored")
+	check(GameState.party_pos.is_equal_approx(Vector2(12.5, -3.0)), "position restored")
+	check(GameState.bandits.size() == bandit_count, "bandits restored")
+	check(GameState.battle_size == 20, "settings restored")
+
+
+# ------------------------------------------------------------ battles
+
+func make_battle(friendly: Array, enemy: Array, hero := true, size := 10) -> Battle:
+	var f: Array = []
+	var id := 1000
+	for t in friendly:
+		f.append({"type": t, "soldier_id": id})
+		id += 1
+	var e: Array = []
+	for t in enemy:
+		e.append({"type": t})
+	var b := Battle.new()
+	b.configure({"friendly": f, "enemy": e, "battle_size": size, "seed": 1234, "no_hud": true,
+		"hero": {"hp": 150, "damage": 16} if hero else null})
+	b.manual_step = true
+	b.autopilot = true
+	add_child(b)
+	return b
+
+
+func run(b: Battle, seconds: float) -> void:
+	var t := 0.0
+	while t < seconds and not b.ended:
+		b.step(1.0 / 30.0)
+		t += 1.0 / 30.0
+
+
+func finish(b: Battle) -> void:
+	b.queue_free()
+	await get_tree().process_frame
+
+
+func _fill(t: String, n: int) -> Array:
+	var a: Array = []
+	for i in n:
+		a.append(t)
+	return a
+
+
+func test_battle_strong_army_wins() -> void:
+	var b := make_battle(_fill("swordsman", 10), _fill("bandit", 10))
+	run(b, 180)
+	check(b.ended and b.outcome == "victory", "10 swordsmen + hero beat 10 bandits (got %s)" % b.outcome)
+	print("  strong army won in %.1fs, lost %d" % [b.elapsed, b.fallen.size()])
+	await finish(b)
+
+
+func test_battle_weak_army_loses() -> void:
+	var b := make_battle(_fill("peasant", 2), _fill("bandit", 10), false)
+	run(b, 180)
+	check(b.ended and b.outcome == "defeat", "2 peasants lose to 10 bandits (got %s)" % b.outcome)
+	await finish(b)
+
+
+func test_battle_even_fight_ends() -> void:
+	var wins := 0
+	for seed_i in 5:
+		var b := make_battle(_fill("peasant", 10), Balance.bandit_composition(10, _rng(seed_i)))
+		b.rng.seed = seed_i
+		run(b, 240)
+		check(b.ended, "10v10 peasants vs bandits finishes within 4 minutes")
+		if b.outcome == "victory":
+			wins += 1
+		print("  10 peasants+hero vs 10 bandits: %s in %.1fs, fallen %d, enemy killed %d" % [b.outcome, b.elapsed, b.fallen.size(), b.enemy_killed])
+		await finish(b)
+	check(wins >= 3, "hero + 10 peasants should usually win an even fight (%d/5)" % wins)
+
+
+func _rng(s: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = s
+	return r
+
+
+func test_hero_auto_attacks() -> void:
+	var b := make_battle([], ["bandit"])
+	b.autopilot = false   # player-controlled with no input
+	var e: BattleUnit = _enemies(b)[0]
+	e.speed = 0.0
+	e.damage = 0.0
+	e.position = b.hero.position + Vector3(0, 0, -1.2)
+	run(b, 3.0)
+	check(e.hp < e.max_hp, "hero auto-attacks an enemy in range without input")
+	await finish(b)
+
+
+func test_archers_shoot() -> void:
+	var b := make_battle(_fill("archer", 5), ["bandit"], false)
+	b.set_order("defend")
+	var e: BattleUnit = _enemies(b)[0]
+	e.speed = 0.0
+	e.max_hp = 1000.0
+	e.hp = 1000.0
+	e.position = Vector3(0, 0, 4)
+	run(b, 6.0)
+	check(e.hp < 1000.0, "archers hit a target in range with arrows")
+	await finish(b)
+
+
+func _enemies(b: Battle) -> Array:
+	return b.units.filter(func(u): return u.team == 1)
+
+
+func _friends(b: Battle) -> Array:
+	return b.units.filter(func(u): return u.team == 0 and not u.is_hero)
+
+
+func _freeze_far_enemy(b: Battle) -> void:
+	for e in _enemies(b):
+		e.speed = 0.0
+		e.attack_range = 0.0
+		e.position = Vector3(Battle.FIELD.x, 0, -Battle.FIELD.y)
+
+
+func _avg_dist(list: Array, p: Vector3) -> float:
+	var s := 0.0
+	for u in list:
+		s += u.position.distance_to(p)
+	return s / maxf(1, list.size())
+
+
+func test_order_follow() -> void:
+	var b := make_battle(_fill("peasant", 6), ["bandit"])
+	b.autopilot = false
+	_freeze_far_enemy(b)
+	b.set_order("follow")
+	b.hero.position = Vector3(-15, 0, 5)
+	run(b, 8.0)
+	var d := _avg_dist(_friends(b), b.hero.position)
+	check(d < 5.0, "troops gather around the hero when following (avg %.1f)" % d)
+	await finish(b)
+
+
+func test_order_defend() -> void:
+	var b := make_battle(_fill("peasant", 6), ["bandit"])
+	b.autopilot = false
+	_freeze_far_enemy(b)
+	b.hero.position = Vector3(10, 0, 8)
+	b.set_order("defend")
+	var anchor := b.defend_anchor
+	b.hero.position = Vector3(-15, 0, -5)   # hero walks away
+	run(b, 8.0)
+	var d := _avg_dist(_friends(b), anchor)
+	check(d < 5.0, "troops hold position at the anchor (avg %.1f)" % d)
+	await finish(b)
+
+
+func test_order_retreat() -> void:
+	var b := make_battle(_fill("peasant", 6), ["bandit"])
+	b.autopilot = false
+	_freeze_far_enemy(b)
+	b.hero.position = Vector3(0, 0, -5)
+	for u in _friends(b):
+		u.position = Vector3(u.position.x, 0, -3)
+	b.set_order("retreat")
+	run(b, 8.0)
+	var ok := true
+	for u in _friends(b):
+		if u.position.z < Battle.FIELD.y - 3.5:
+			ok = false
+	check(ok, "troops fall back to the rear edge on retreat")
+	await finish(b)
+
+
+func test_order_charge() -> void:
+	var b := make_battle(_fill("peasant", 6), ["bandit"])
+	b.autopilot = false
+	var e: BattleUnit = _enemies(b)[0]
+	e.speed = 0.0
+	e.max_hp = 5000.0
+	e.hp = 5000.0
+	e.position = Vector3(15, 0, -12)
+	b.set_order("charge")
+	run(b, 10.0)
+	var d := _avg_dist(_friends(b), e.position)
+	check(d < 3.5, "troops charge the enemy anywhere on the field (avg %.1f)" % d)
+	check(e.hp < 5000.0, "charging troops attack")
+	await finish(b)
+
+
+func test_battle_size_cap_and_reinforcements() -> void:
+	var b := make_battle(_fill("swordsman", 30), _fill("bandit", 30), true, 10)
+	check(_friends(b).size() == 10, "only 10 friendly soldiers on field at start")
+	check(_enemies(b).size() == 10, "only 10 enemies on field at start")
+	check(b.reserves[0].size() == 20 and b.reserves[1].size() == 20, "rest wait in reserve")
+	run(b, 400)
+	check(b.ended, "30v30 with cap 10 finishes")
+	check(b.enemy_killed > 10, "enemy reinforcements entered the field (killed %d)" % b.enemy_killed)
+	print("  30v30 (cap 10): %s in %.1fs, deployed %d, enemy killed %d" % [b.outcome, b.elapsed, b.deployed.size(), b.enemy_killed])
+	await finish(b)
+
+
+func test_group_orders_and_modes() -> void:
+	var b := make_battle(_fill("peasant", 4) + _fill("archer", 4), ["bandit"])
+	b.autopilot = false
+	_freeze_far_enemy(b)
+	b.set_order("defend", "archers")
+	b.set_order("charge", "infantry")
+	check(b.orders["archers"] == "defend" and b.orders["infantry"] == "charge", "orders per group")
+	b.set_mode("spectator")
+	check(not b.player_controls_hero(), "spectator: hero fights on its own")
+	b.set_mode("commander")
+	check(not b.player_controls_hero(), "commander: hero fights on its own")
+	b.set_mode("hero")
+	check(b.player_controls_hero(), "hero mode: player steers")
+	await finish(b)
+
+
+func test_bandits_rout() -> void:
+	var b := make_battle(_fill("swordsman", 10), _fill("bandit", 8))
+	run(b, 180)
+	check(b.enemies_routed, "bandits run away when they are nearly beaten")
+	await finish(b)
+
+
+# ------------------------------------------------------------ results
+
+func test_apply_victory() -> void:
+	GameState.bandits.clear()
+	var bandit := GameState.spawn_bandit_party()
+	GameState.pending_battle = {"bandit_id": bandit["id"], "enemy": []}
+	var ids: Array = GameState.roster.soldiers.map(func(s): return s["id"])
+	var gold_before := GameState.gold
+	var res := {"outcome": "victory", "enemy_killed": 6, "fallen": [], "kills": {ids[0]: 2}, "deployed": ids, "hero_kills": 3}
+	var summary := GameState.apply_battle_result(res)
+	check(GameState.gold > gold_before + 36, "victory pays gold + loot")
+	check(GameState.get_bandit(bandit["id"]).is_empty(), "beaten bandit party removed from map")
+	check(GameState.roster.get_soldier(ids[0])["xp"] == Balance.XP_PER_BATTLE + 2 * Balance.XP_PER_KILL, "killer gets bonus EXP")
+	check(GameState.roster.get_soldier(ids[1])["xp"] == Balance.XP_PER_BATTLE, "survivor gets battle EXP")
+	check(GameState.hero["xp"] > 0 or GameState.hero["level"] > 1, "hero gains EXP")
+	check(summary["loot"].size() >= 1, "loot listed")
+
+
+func test_apply_defeat() -> void:
+	var bandit := GameState.spawn_bandit_party()
+	GameState.pending_battle = {"bandit_id": bandit["id"], "enemy": []}
+	GameState.gold = 100
+	var ids: Array = GameState.roster.soldiers.map(func(s): return s["id"])
+	GameState.apply_battle_result({"outcome": "defeat", "enemy_killed": 0, "fallen": ids, "kills": {}, "deployed": ids, "hero_kills": 0})
+	check(GameState.gold == 70, "defeat loses 30% gold")
+	check(GameState.roster.count() < ids.size() + 1, "fallen soldiers may be lost")
+	var town := WorldDefs.nearest_town(GameState.party_pos)
+	check(GameState.party_pos.distance_to(town["pos"]) < 8.0, "party wakes up near a town")
+
+
+# ------------------------------------------------------------ campaign map
+
+func test_map_bandit_chase_and_encounter() -> void:
+	var m := CampaignMap.new()
+	add_child(m)
+	await get_tree().process_frame
+	m.set_process(false)
+	GameState.encounter_grace = 0.0
+	GameState.party_pos = Vector2(20, 30)
+	m.inside_settlement = ""
+	var b: Dictionary = GameState.bandits[0]
+	b["pos"] = Vector2(30, 30)
+	var d0: float = b["pos"].distance_to(GameState.party_pos)
+	for i in 30:
+		m.step(1.0 / 30.0, Vector2.ZERO)
+	var d1: float = b["pos"].distance_to(GameState.party_pos)
+	check(d1 < d0 - 3.0, "bandits chase a nearby player (%.1f -> %.1f)" % [d0, d1])
+	for i in 90:
+		m.step(1.0 / 30.0, Vector2.ZERO)
+		if UITheme.any_modal_open(get_tree()):
+			break
+	check(UITheme.any_modal_open(get_tree()), "being caught opens the encounter window")
+	_cleanup_modals()
+	m.queue_free()
+	await get_tree().process_frame
+
+
+func test_map_enter_town_opens_menu() -> void:
+	var m := CampaignMap.new()
+	add_child(m)
+	await get_tree().process_frame
+	m.set_process(false)
+	GameState.bandits.clear()
+	var town := WorldDefs.get_settlement("oakhaven")
+	GameState.party_pos = town["pos"] + Vector2(0, 8)
+	m.inside_settlement = ""
+	for i in 60:
+		m.step(1.0 / 30.0, Vector2(0, -1))
+		if UITheme.any_modal_open(get_tree()):
+			break
+	check(m.inside_settlement == "oakhaven", "walking into Oakhaven enters it")
+	check(UITheme.any_modal_open(get_tree()), "town menu opens")
+	_cleanup_modals()
+	m.queue_free()
+	await get_tree().process_frame
+
+
+func test_full_loop_scene_switching() -> void:
+	var main: Node = load("res://src/main.gd").new()
+	add_child(main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(main.current is TitleScreen, "title screen first")
+	GameState.new_game()
+	GameState.scene_requested.emit("map")
+	for i in 5:
+		await get_tree().process_frame
+	check(main.current is CampaignMap, "map loads")
+	GameState.start_battle(GameState.bandits[0]["id"])
+	for i in 5:
+		await get_tree().process_frame
+	check(main.current is Battle, "battle loads from encounter")
+	var battle: Battle = main.current
+	battle.autopilot = true
+	var frames := 0
+	while not battle.ended and frames < 6000:
+		battle.step(1.0 / 30.0)
+		frames += 1
+	check(battle.ended, "battle with HUD finishes")
+	check(UITheme.any_modal_open(get_tree()), "result window shown")
+	GameState.scene_requested.emit("map")
+	for i in 5:
+		await get_tree().process_frame
+	check(main.current is CampaignMap, "back to map after battle")
+	_cleanup_modals()
+	main.queue_free()
+	await get_tree().process_frame

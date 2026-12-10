@@ -1,0 +1,75 @@
+class_name TitleScreen
+extends Node3D
+## Title: a little parade of chibis plus Continue / New game buttons.
+
+var _cam: Camera3D
+var _t := 0.0
+var _crew: Array = []
+
+
+func _ready() -> void:
+	WorldArt.add_environment(self)
+	WorldArt.ground(self, Vector2(80, 60), Palette.GRASS)
+	WorldArt.castle(self, Vector3(6, 0, -10))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var trees: Array = []
+	for i in 40:
+		trees.append(Vector3(rng.randf_range(-30, 30), 0, rng.randf_range(-24, -12)))
+	WorldArt.forest(self, trees)
+	var types := ["peasant", "swordsman", "hero", "archer", "peasant"]
+	for i in types.size():
+		var c := ChibiFactory.build(types[i], 0)
+		c.position = Vector3(-4.0 + i * 2.0, 0, 0)
+		add_child(c)
+		_crew.append(c)
+	_cam = Camera3D.new()
+	_cam.fov = 40
+	add_child(_cam)
+	_cam.position = Vector3(0, 4.5, 9)
+	_cam.look_at(Vector3(0, 1.4, 0))
+	_cam.make_current()
+
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UITheme.get_theme()
+	layer.add_child(root)
+	var title := UITheme.label("Peasant to King", 84, Color(1.0, 0.92, 0.55), HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_constant_override("outline_size", 18)
+	title.add_theme_color_override("font_outline_color", Color(0.35, 0.18, 0.08))
+	title.anchor_right = 1.0
+	title.offset_top = 30
+	root.add_child(title)
+	var sub := UITheme.label("Raise a band of farmers. Beat the bandits. Become a legend.", 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	sub.add_theme_constant_override("outline_size", 8)
+	sub.add_theme_color_override("font_outline_color", Color(0.2, 0.12, 0.08))
+	sub.anchor_right = 1.0
+	sub.offset_top = 140
+	root.add_child(sub)
+	var box := HBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.anchor_top = 1.0
+	box.anchor_bottom = 1.0
+	box.anchor_right = 1.0
+	box.offset_top = -120
+	box.offset_bottom = -30
+	root.add_child(box)
+	if GameState.has_save():
+		box.add_child(UITheme.button("Continue", func():
+			if GameState.load_game():
+				GameState.scene_requested.emit("map"), UITheme.GREEN, Vector2(280, 80)))
+	box.add_child(UITheme.button("New game", func():
+		GameState.new_game()
+		GameState.save_game()
+		GameState.scene_requested.emit("map"), UITheme.ACCENT, Vector2(280, 80)))
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	for i in _crew.size():
+		var body: Node3D = _crew[i].get_node("Body")
+		body.position.y = absf(sin(_t * 4.0 + i)) * 0.25
+		_crew[i].rotation.y = PI + sin(_t * 0.8 + i) * 0.4

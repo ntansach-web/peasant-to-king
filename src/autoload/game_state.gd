@@ -1,0 +1,350 @@
+extends Node
+## Global game state (autoload "GameState"). Owns everything that is saved:
+## gold, time, hero, soldiers, settlements and bandit parties. Scenes read and
+## change state only through this node, which keeps map and battle decoupled.
+
+signal changed
+signal scene_requested(scene_name: String)
+
+const SAVE_PATH := "user://peasant_to_king_save.json"
+const SAVE_VERSION := 1
+
+var rng := RandomNumberGenerator.new()
+var gold := 0
+var day := 1.0
+var hero := {"name": "You", "level": 1, "xp": 0}
+var roster := Roster.new()
+var party_pos := Vector2.ZERO
+var settlements := {}          # id -> {"recruits": int}
+var bandits: Array = []        # {"id", "pos": Vector2, "size", "home": Vector2, "wander": Vector2}
+var next_bandit_id := 1
+var last_spawn_day := 0.0
+var stats := {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
+
+# Settings (saved too)
+var battle_size := Balance.DEFAULT_BATTLE_SIZE
+var fast_graphics := true
+
+# Transient
+var pending_battle := {}
+var last_summary := {}
+var encounter_grace := 0.0
+var game_started := false
+
+
+func _ready() -> void:
+	rng.randomize()
+	fast_graphics = OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
+
+
+func new_game() -> void:
+	gold = Balance.START_GOLD
+	day = 1.0
+	hero = {"name": "You", "level": 1, "xp": 0}
+	roster = Roster.new()
+	roster.add("peasant", Balance.START_PEASANTS, rng)
+	party_pos = WorldDefs.START_POS
+	settlements.clear()
+	for s in WorldDefs.SETTLEMENTS:
+		settlements[s["id"]] = {"recruits": s["max_recruits"]}
+	bandits.clear()
+	next_bandit_id = 1
+	last_spawn_day = day
+	stats = {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
+	for i in Balance.MAX_BANDIT_PARTIES - 1:
+		spawn_bandit_party()
+	encounter_grace = Balance.ENCOUNTER_GRACE
+	game_started = true
+	changed.emit()
+
+
+# ---------------------------------------------------------------- hero
+
+func hero_max_hp() -> int:
+	return TroopDefs.get_def("hero")["hp"] + (hero["level"] - 1) * Balance.HERO_HP_PER_LEVEL
+
+
+func hero_damage() -> int:
+	return TroopDefs.get_def("hero")["damage"] + (hero["level"] - 1) * Balance.HERO_DAMAGE_PER_LEVEL
+
+
+## Returns number of levels gained.
+func add_hero_xp(amount: int) -> int:
+	hero["xp"] += amount
+	var gained := 0
+	while hero["xp"] >= Balance.hero_xp_to_next(hero["level"]):
+		hero["xp"] -= Balance.hero_xp_to_next(hero["level"])
+		hero["level"] += 1
+		gained += 1
+	return gained
+
+
+# ---------------------------------------------------------------- settlements
+
+func recruits_available(settlement_id: String) -> int:
+	return settlements.get(settlement_id, {}).get("recruits", 0)
+
+
+## Recruits up to n troops. Returns how many were actually recruited.
+func recruit(settlement_id: String, n: int) -> int:
+	var s := WorldDefs.get_settlement(settlement_id)
+	if s.is_empty():
+		return 0
+	var cost: int = s["recruit_cost"]
+	var can := mini(n, recruits_available(settlement_id))
+	if cost > 0:
+		can = mini(can, gold / cost)
+	if can <= 0:
+		return 0
+	gold -= can * cost
+	settlements[settlement_id]["recruits"] -= can
+	roster.add(s["recruit_type"], can, rng)
+	changed.emit()
+	return can
+
+
+func upgrade_cost(soldier: Dictionary) -> int:
+	return TroopDefs.get_def(soldier["type"])["upgrade_cost"]
+
+
+func upgrade_soldier(id: int, to_type: String) -> bool:
+	var s := roster.get_soldier(id)
+	if s.is_empty() or not roster.is_ready_to_upgrade(s):
+		return false
+	var cost := upgrade_cost(s)
+	if gold < cost:
+		return false
+	if roster.upgrade(id, to_type):
+		gold -= cost
+		changed.emit()
+		return true
+	return false
+
+
+# ---------------------------------------------------------------- time & bandits
+
+func advance_time(days: float) -> void:
+	var before := int(floor(day))
+	day += days
+	var after := int(floor(day))
+	for i in after - before:
+		_on_new_day()
+	if bandits.size() < Balance.MAX_BANDIT_PARTIES and day - last_spawn_day >= Balance.BANDIT_RESPAWN_DAYS:
+		spawn_bandit_party()
+		last_spawn_day = day
+
+
+func _on_new_day() -> void:
+	for s in WorldDefs.SETTLEMENTS:
+		var st: Dictionary = settlements.get(s["id"], {"recruits": 0})
+		st["recruits"] = mini(st["recruits"] + 1, s["max_recruits"])
+		settlements[s["id"]] = st
+	changed.emit()
+
+
+func spawn_bandit_party() -> Dictionary:
+	var home: Vector2 = WorldDefs.HIDEOUTS[rng.randi() % WorldDefs.HIDEOUTS.size()]
+	var pos := home + Vector2(rng.randf_range(-4, 4), rng.randf_range(-4, 4))
+	var b := {"id": next_bandit_id, "pos": pos, "home": home, "wander": pos,
+		"size": Balance.bandit_party_size(day, rng)}
+	next_bandit_id += 1
+	bandits.append(b)
+	return b
+
+
+func get_bandit(id: int) -> Dictionary:
+	for b in bandits:
+		if b["id"] == id:
+			return b
+	return {}
+
+
+func remove_bandit(id: int) -> void:
+	for i in bandits.size():
+		if bandits[i]["id"] == id:
+			bandits.remove_at(i)
+			return
+
+
+# ---------------------------------------------------------------- battles
+
+func start_battle(bandit_id: int) -> void:
+	var b := get_bandit(bandit_id)
+	if b.is_empty():
+		return
+	var brng := RandomNumberGenerator.new()
+	brng.seed = hash(bandit_id * 977 + b["size"])
+	pending_battle = {"bandit_id": bandit_id, "enemy": Balance.bandit_composition(b["size"], brng)}
+	scene_requested.emit("battle")
+
+
+## Battle config for the Battle scene, built from current state.
+func make_battle_config() -> Dictionary:
+	var friendly: Array = []
+	for s in roster.deployment_order():
+		friendly.append({"type": s["type"], "soldier_id": s["id"]})
+	var enemy: Array = []
+	for t in pending_battle.get("enemy", ["bandit", "bandit", "bandit"]):
+		enemy.append({"type": t, "soldier_id": -1})
+	return {
+		"friendly": friendly, "enemy": enemy, "battle_size": battle_size,
+		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "level": hero["level"]},
+	}
+
+
+## Applies a finished battle's outcome. `res` comes from Battle.make_result().
+## Returns a summary dictionary for the results screen.
+func apply_battle_result(res: Dictionary) -> Dictionary:
+	var outcome: String = res["outcome"]
+	var summary := {"outcome": outcome, "gold": 0, "loot": [], "lost": [], "wounded": [],
+		"xp_each": 0, "hero_levels": 0, "enemy_killed": res.get("enemy_killed", 0), "gold_lost": 0}
+	var won := outcome == "victory"
+	var survive_chance := Balance.WOUNDED_SURVIVE_CHANCE_WIN if won else Balance.WOUNDED_SURVIVE_CHANCE_LOSS
+	var fallen: Array = res.get("fallen", [])
+	for id in fallen:
+		var s := roster.get_soldier(int(id))
+		if s.is_empty():
+			continue
+		if rng.randf() < survive_chance:
+			summary["wounded"].append(s["name"])
+		else:
+			summary["lost"].append("%s the %s" % [s["name"], TroopDefs.display_name(s["type"])])
+			roster.remove(int(id))
+	var kills: Dictionary = res.get("kills", {})
+	var xp_base := Balance.XP_PER_BATTLE if won else Balance.XP_PER_BATTLE / 2
+	summary["xp_each"] = xp_base
+	for id in res.get("deployed", []):
+		var s := roster.get_soldier(int(id))
+		if s.is_empty() or int(id) in fallen:
+			continue
+		var k: int = int(kills.get(str(id), kills.get(id, 0)))
+		s["kills"] += k
+		s["xp"] += xp_base + k * Balance.XP_PER_KILL
+	var hero_xp: int = int(res.get("hero_kills", 0)) * Balance.HERO_XP_PER_KILL
+	var bandit_id: int = pending_battle.get("bandit_id", -1)
+	if won:
+		hero_xp += Balance.HERO_XP_PER_WIN
+		var g: int = int(res.get("enemy_killed", 0)) * Balance.GOLD_PER_BANDIT + rng.randi_range(5, 15)
+		var loot_n := rng.randi_range(1, 3)
+		for i in loot_n:
+			var item: Dictionary = WorldDefs.LOOT_TABLE[rng.randi() % WorldDefs.LOOT_TABLE.size()]
+			summary["loot"].append(item)
+			g += item["value"]
+		gold += g
+		summary["gold"] = g
+		remove_bandit(bandit_id)
+		stats["battles_won"] += 1
+		stats["bandits_defeated"] += int(res.get("enemy_killed", 0))
+	else:
+		var b := get_bandit(bandit_id)
+		if not b.is_empty():
+			b["size"] = int(b["size"]) - int(res.get("enemy_killed", 0))
+			if b["size"] <= 0:
+				remove_bandit(bandit_id)
+		if outcome == "defeat":
+			var lost_gold := int(gold * Balance.DEFEAT_GOLD_LOSS)
+			gold -= lost_gold
+			summary["gold_lost"] = lost_gold
+			var town := WorldDefs.nearest_town(party_pos)
+			party_pos = town["pos"] + Vector2(0, 6)
+			stats["battles_lost"] += 1
+		else:
+			# fled: step away from the bandits
+			if not b.is_empty():
+				var away: Vector2 = (party_pos - b["pos"]).normalized()
+				if away == Vector2.ZERO:
+					away = Vector2.DOWN
+				party_pos += away * 8.0
+	summary["hero_levels"] = add_hero_xp(hero_xp)
+	summary["hero_xp"] = hero_xp
+	summary["ready_upgrades"] = roster.ready_to_upgrade_count()
+	pending_battle = {}
+	last_summary = summary
+	encounter_grace = Balance.ENCOUNTER_GRACE
+	changed.emit()
+	return summary
+
+
+# ---------------------------------------------------------------- save / load
+
+func to_data() -> Dictionary:
+	var bl: Array = []
+	for b in bandits:
+		bl.append({"id": b["id"], "size": b["size"], "pos": [b["pos"].x, b["pos"].y],
+			"home": [b["home"].x, b["home"].y], "wander": [b["wander"].x, b["wander"].y]})
+	return {
+		"version": SAVE_VERSION, "gold": gold, "day": day, "hero": hero.duplicate(),
+		"roster": roster.to_data(), "party_pos": [party_pos.x, party_pos.y],
+		"settlements": settlements.duplicate(true), "bandits": bl,
+		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
+		"stats": stats.duplicate(), "battle_size": battle_size, "fast_graphics": fast_graphics,
+	}
+
+
+func from_data(d: Dictionary) -> void:
+	gold = int(d.get("gold", Balance.START_GOLD))
+	day = float(d.get("day", 1.0))
+	var h: Dictionary = d.get("hero", {})
+	hero = {"name": str(h.get("name", "You")), "level": int(h.get("level", 1)), "xp": int(h.get("xp", 0))}
+	roster = Roster.new()
+	roster.from_data(d.get("roster", {}))
+	var pp: Array = d.get("party_pos", [WorldDefs.START_POS.x, WorldDefs.START_POS.y])
+	party_pos = Vector2(pp[0], pp[1])
+	settlements.clear()
+	var sd: Dictionary = d.get("settlements", {})
+	for s in WorldDefs.SETTLEMENTS:
+		var rec: int = int(sd.get(s["id"], {}).get("recruits", s["max_recruits"]))
+		settlements[s["id"]] = {"recruits": rec}
+	bandits.clear()
+	for b in d.get("bandits", []):
+		bandits.append({"id": int(b["id"]), "size": int(b["size"]),
+			"pos": Vector2(b["pos"][0], b["pos"][1]), "home": Vector2(b["home"][0], b["home"][1]),
+			"wander": Vector2(b["wander"][0], b["wander"][1])})
+	next_bandit_id = int(d.get("next_bandit_id", bandits.size() + 1))
+	last_spawn_day = float(d.get("last_spawn_day", day))
+	var st: Dictionary = d.get("stats", {})
+	stats = {"battles_won": int(st.get("battles_won", 0)), "battles_lost": int(st.get("battles_lost", 0)),
+		"bandits_defeated": int(st.get("bandits_defeated", 0))}
+	battle_size = int(d.get("battle_size", Balance.DEFAULT_BATTLE_SIZE))
+	fast_graphics = bool(d.get("fast_graphics", fast_graphics))
+	pending_battle = {}
+	encounter_grace = Balance.ENCOUNTER_GRACE
+	game_started = true
+	changed.emit()
+
+
+func save_game(path: String = SAVE_PATH) -> bool:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_warning("Could not save: %s" % FileAccess.get_open_error())
+		return false
+	f.store_string(JSON.stringify(to_data()))
+	f.close()
+	return true
+
+
+func has_save(path: String = SAVE_PATH) -> bool:
+	return FileAccess.file_exists(path)
+
+
+func load_game(path: String = SAVE_PATH) -> bool:
+	if not has_save(path):
+		return false
+	var txt := FileAccess.get_file_as_string(path)
+	var parsed = JSON.parse_string(txt)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	from_data(parsed)
+	return true
+
+
+func delete_save(path: String = SAVE_PATH) -> void:
+	if has_save(path):
+		DirAccess.remove_absolute(path)
+
+
+func apply_graphics(vp: Viewport) -> void:
+	if vp == null:
+		return
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.6 if fast_graphics else 1.0

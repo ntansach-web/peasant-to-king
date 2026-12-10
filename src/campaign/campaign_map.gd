@@ -1,0 +1,261 @@
+class_name CampaignMap
+extends Node3D
+## The open-world map: settlements, roads, forests and roaming bandit parties.
+## Player steers their party with the joystick; touching a settlement opens
+## its menu, and bandits that catch you start an encounter.
+
+var party_node: Node3D
+var party_label: Label3D
+var bandit_nodes := {}     # id -> Node3D
+var cam: Camera3D
+var hud: MapHUD
+var zoom := 0.8
+var followers: Array = []
+var trail: Array = []
+var inside_settlement := ""
+var paused := false        # true while a menu/encounter is open
+var _walk_t := 0.0
+
+
+func _ready() -> void:
+	_build_world()
+	party_node = Node3D.new()
+	var model := ChibiFactory.build("hero", 0, false)
+	model.scale = Vector3.ONE * 2.0
+	party_node.add_child(model)
+	Palette.part(party_node, Palette.cyl(0.05, 0.05, 3.0), Palette.WOOD, Vector3(-0.8, 1.5, 0.3))
+	Palette.part(party_node, Palette.box(Vector3(1.0, 0.65, 0.04)), Palette.FRIEND, Vector3(-0.3, 2.65, 0.3))
+	Palette.part(party_node, Palette.sphere(0.12), Palette.GOLD, Vector3(-0.8, 3.05, 0.3))
+	add_child(party_node)
+	party_label = WorldArt.label(party_node, "", Vector3(0, 3.6, 0), 56, Color(0.85, 0.95, 1.0))
+	party_node.position = Vector3(GameState.party_pos.x, 0, GameState.party_pos.y)
+	_rebuild_followers()
+	cam = Camera3D.new()
+	cam.fov = 45.0
+	cam.far = 300.0
+	add_child(cam)
+	cam.make_current()
+	_update_camera(1.0)
+	_sync_bandits()
+	hud = MapHUD.new()
+	hud.map = self
+	add_child(hud)
+	# If we start inside a settlement don't pop its menu immediately.
+	inside_settlement = _settlement_at(GameState.party_pos)
+	GameState.changed.connect(_on_state_changed)
+	_on_state_changed()
+
+
+func _build_world() -> void:
+	WorldArt.add_environment(self)
+	var half := WorldDefs.MAP_HALF
+	WorldArt.ground(self, half * 2.0 + Vector2(60, 60), Palette.GRASS)
+	# lake
+	Palette.part(self, Palette.cyl(1.0, 1.0, 0.02, 24), Color(0.35, 0.62, 0.92), Vector3(-30, 0.02, -2), Vector3(9, 1, 6))
+	Palette.part(self, Palette.cyl(1.0, 1.0, 0.02, 24), Color(0.95, 0.9, 0.7), Vector3(-30, 0.01, -2), Vector3(9.8, 1, 6.8))
+	# roads between settlements
+	var pts: Array = []
+	for s in WorldDefs.SETTLEMENTS:
+		pts.append(s["pos"])
+	var links := [[0, 4], [4, 3], [3, 1], [3, 5], [5, 2], [1, 5], [0, 3]]
+	for l in links:
+		WorldArt.road(self, pts[l[0]], pts[l[1]])
+	# settlements
+	var i := 0
+	for s in WorldDefs.SETTLEMENTS:
+		var p := Vector3(s["pos"].x, 0, s["pos"].y)
+		match s["kind"]:
+			"town": WorldArt.town(self, p, 100 + i)
+			"village": WorldArt.village(self, p, 200 + i)
+			"castle": WorldArt.castle(self, p)
+		WorldArt.label(self, s["name"], p + Vector3(0, 7.5 if s["kind"] != "village" else 4.5, 0), 96, Color(1.0, 0.95, 0.8))
+		i += 1
+	for h in WorldDefs.HIDEOUTS:
+		WorldArt.hideout(self, Vector3(h.x, 0, h.y))
+	# forests (avoid settlements and roads loosely)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var trees: Array = []
+	while trees.size() < 420:
+		var p := Vector2(rng.randf_range(-half.x - 20, half.x + 20), rng.randf_range(-half.y - 20, half.y + 20))
+		var ok := true
+		for s in WorldDefs.SETTLEMENTS:
+			if p.distance_to(s["pos"]) < 9.0:
+				ok = false
+		for h in WorldDefs.HIDEOUTS:
+			if p.distance_to(h) < 4.0:
+				ok = false
+		if p.distance_to(Vector2(-30, -2)) < 11.0:
+			ok = false
+		# clump trees: keep only where a cheap noise says "forest"
+		var n := sin(p.x * 0.11) + cos(p.y * 0.13) + sin((p.x + p.y) * 0.07)
+		var outside := absf(p.x) > half.x or absf(p.y) > half.y
+		if ok and (n > 0.9 or outside):
+			trees.append(Vector3(p.x, 0, p.y))
+	WorldArt.forest(self, trees)
+	for m in [Vector3(-80, 0, -60), Vector3(-60, 0, -68), Vector3(-20, 0, -72), Vector3(30, 0, -70), Vector3(70, 0, -64), Vector3(88, 0, -30), Vector3(-90, 0, -20)]:
+		WorldArt.mountain(self, m, rng.randf_range(10, 16))
+
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
+	if not paused:
+		step(delta, hud.get_move() if hud else Vector2.ZERO)
+	_update_camera(delta)
+
+
+## One simulation tick (exposed so tests can drive the map).
+func step(delta: float, move: Vector2) -> void:
+	GameState.encounter_grace = maxf(0.0, GameState.encounter_grace - delta)
+	var pos := GameState.party_pos
+	var moving := move.length() > 0.1
+	if moving:
+		pos += move.limit_length(1.0) * Balance.PLAYER_MAP_SPEED * delta
+		var half := WorldDefs.MAP_HALF
+		pos.x = clampf(pos.x, -half.x, half.x)
+		pos.y = clampf(pos.y, -half.y, half.y)
+		GameState.party_pos = pos
+		party_node.rotation.y = lerp_angle(party_node.rotation.y, atan2(-move.x, -move.y), 0.3)
+		_walk_t += delta * 10.0
+		party_node.get_child(0).position.y = absf(sin(_walk_t)) * 0.25
+	else:
+		party_node.get_child(0).position.y = 0.0
+	party_node.position = Vector3(pos.x, 0, pos.y)
+	_step_followers(delta)
+	# time flows on the map (faster while travelling)
+	GameState.advance_time(delta / Balance.DAY_SECONDS * (1.0 if moving else 0.5))
+	_step_bandits(delta)
+	_sync_bandits()
+	# settlements
+	var here := _settlement_at(pos)
+	if here != inside_settlement:
+		inside_settlement = here
+		if here != "" and hud:
+			hud.open_settlement(here)
+	# encounters
+	if GameState.encounter_grace <= 0.0 and inside_settlement == "":
+		for b in GameState.bandits:
+			if b["pos"].distance_to(pos) < Balance.ENCOUNTER_RADIUS:
+				if hud:
+					hud.open_encounter(b["id"])
+				else:
+					GameState.start_battle(b["id"])
+				return
+
+
+func _settlement_at(pos: Vector2) -> String:
+	for s in WorldDefs.SETTLEMENTS:
+		if pos.distance_to(s["pos"]) < Balance.SETTLEMENT_RADIUS:
+			return s["id"]
+	return ""
+
+
+func _step_bandits(delta: float) -> void:
+	var ppos := GameState.party_pos
+	var player_safe := inside_settlement != "" or GameState.encounter_grace > 0.0
+	for b in GameState.bandits:
+		var bpos: Vector2 = b["pos"]
+		var dest: Vector2
+		var speed := Balance.BANDIT_WANDER_SPEED
+		if not player_safe and bpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
+			dest = ppos
+			speed = Balance.BANDIT_CHASE_SPEED
+			b["chasing"] = true
+		else:
+			b["chasing"] = false
+			dest = b["wander"]
+			if bpos.distance_to(dest) < 1.0:
+				var home: Vector2 = b["home"]
+				b["wander"] = home + Vector2(GameState.rng.randf_range(-22, 22), GameState.rng.randf_range(-16, 16))
+				dest = b["wander"]
+		var to := dest - bpos
+		if to.length() > 0.01:
+			bpos += to.normalized() * minf(speed * delta, to.length())
+		# bandits steer clear of settlements (guards!)
+		for s in WorldDefs.SETTLEMENTS:
+			var away: Vector2 = bpos - s["pos"]
+			if away.length() < Balance.SETTLEMENT_RADIUS + 2.0:
+				bpos = s["pos"] + away.normalized() * (Balance.SETTLEMENT_RADIUS + 2.0)
+		b["pos"] = bpos
+
+
+func _sync_bandits() -> void:
+	var seen := {}
+	for b in GameState.bandits:
+		seen[b["id"]] = true
+		var n: Node3D = bandit_nodes.get(b["id"])
+		if n == null:
+			n = Node3D.new()
+			var m := ChibiFactory.build("bandit", 1, false)
+			m.scale = Vector3.ONE * 1.5
+			n.add_child(m)
+			Palette.part(n, Palette.cyl(0.04, 0.04, 2.6), Palette.WOOD, Vector3(0.8, 1.3, 0.3))
+			Palette.part(n, Palette.box(Vector3(0.8, 0.5, 0.04)), Color(0.2, 0.15, 0.12), Vector3(1.2, 2.35, 0.3))
+			var l := WorldArt.label(n, "", Vector3(0, 3.4, 0), 60, Color(1.0, 0.7, 0.6))
+			l.name = "Label"
+			add_child(n)
+			bandit_nodes[b["id"]] = n
+		var target := Vector3(b["pos"].x, 0, b["pos"].y)
+		var dir := target - n.position
+		if dir.length() > 0.01:
+			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.z), 0.2)
+		n.position = target
+		var lbl: Label3D = n.get_node("Label")
+		lbl.text = ("! " if b.get("chasing", false) else "") + "Bandits (%d)" % b["size"]
+	for id in bandit_nodes.keys():
+		if not seen.has(id):
+			bandit_nodes[id].queue_free()
+			bandit_nodes.erase(id)
+
+
+func set_zoom(z: float) -> void:
+	zoom = clampf(z, 0.6, 1.8)
+
+
+func _update_camera(delta: float) -> void:
+	var focus := party_node.position
+	var target_pos := focus + Vector3(0, 26.0, 19.0) * zoom
+	cam.position = cam.position.lerp(target_pos, minf(1.0, delta * 6.0)) if delta < 1.0 else target_pos
+	cam.look_at(cam.position - Vector3(0, 26.0, 19.0), Vector3.UP)
+
+
+## A few of your soldiers trot behind you on the map so the army feels alive.
+func _rebuild_followers() -> void:
+	for f in followers:
+		f.queue_free()
+	followers.clear()
+	var order := GameState.roster.deployment_order()
+	for i in mini(6, order.size()):
+		var c := ChibiFactory.build(order[i]["type"], 0, false)
+		c.scale = Vector3.ONE * 1.5
+		add_child(c)
+		c.position = party_node.position + Vector3(randf_range(-2, 2), 0, randf_range(1, 3))
+		followers.append(c)
+
+
+func _step_followers(delta: float) -> void:
+	var head := party_node.position
+	if trail.is_empty() or trail[0].distance_to(head) > 0.6:
+		trail.push_front(head)
+		if trail.size() > 40:
+			trail.pop_back()
+	for i in followers.size():
+		var f: Node3D = followers[i]
+		var idx := mini(trail.size() - 1, 2 + i * 2)
+		var side := Vector3(0.9 if i % 2 == 0 else -0.9, 0, 0)
+		var goal: Vector3 = (trail[idx] if idx >= 0 else head) + side
+		var to := goal - f.position
+		var body: Node3D = f.get_node("Body")
+		if to.length() > 0.2:
+			f.position += to.limit_length(Balance.PLAYER_MAP_SPEED * 1.2 * delta)
+			f.rotation.y = lerp_angle(f.rotation.y, atan2(-to.x, -to.z), 0.25)
+			body.position.y = absf(sin(_walk_t + i)) * 0.2
+		else:
+			body.position.y = 0.0
+
+
+func _on_state_changed() -> void:
+	if followers.size() != mini(6, GameState.roster.count()):
+		_rebuild_followers()
+	if party_label:
+		party_label.text = "You + %d" % GameState.roster.count()

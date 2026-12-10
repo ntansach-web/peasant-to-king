@@ -1,0 +1,69 @@
+extends Node
+## Renders screenshots of each screen for visual checks (needs a display, e.g. xvfb-run).
+##   xvfb-run godot --path . --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots
+
+var out := "/tmp/shots"
+var main: Node
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		out = args[0]
+	DirAccess.make_dir_recursive_absolute(out)
+	main = load("res://src/main.gd").new()
+	add_child(main)
+	await _wait(30)
+	await _shot("01_title")
+	GameState.new_game()
+	GameState.fast_graphics = false
+	GameState.scene_requested.emit("map")
+	await _wait(30)
+	await _shot("02_map")
+	var map: CampaignMap = main.current
+	map.hud.open_settlement("brindleford")
+	await _wait(10)
+	await _shot("03_town")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+	GameState.gold = 500
+	GameState.recruit("brindleford", 6)
+	map.hud.open_party()
+	await _wait(10)
+	await _shot("04_party")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+	map.hud.open_encounter(GameState.bandits[0]["id"])
+	await _wait(10)
+	await _shot("05_encounter")
+	for n in get_tree().get_nodes_in_group("modal"):
+		n.queue_free()
+	GameState.roster.add("archer", 3)
+	GameState.bandits[0]["size"] = 10
+	GameState.start_battle(GameState.bandits[0]["id"])
+	await _wait(20)
+	await _shot("06_battle_start")
+	var b: Battle = main.current
+	b.autopilot = true
+	await _wait(150)
+	await _shot("07_battle_clash")
+	b.set_mode("commander")
+	await _wait(40)
+	await _shot("08_battle_commander")
+	while not b.ended:
+		await _wait(10)
+	await _wait(10)
+	await _shot("09_result")
+	get_tree().quit()
+
+
+func _wait(frames: int) -> void:
+	for i in frames:
+		await get_tree().process_frame
+
+
+func _shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("%s/%s.png" % [out, name])
+	print("shot ", name)

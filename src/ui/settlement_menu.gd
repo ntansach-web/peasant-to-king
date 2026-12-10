@@ -1,0 +1,40 @@
+class_name SettlementMenu
+## Town / village / castle window: recruit troops, open party, save.
+
+static func open(parent: Control, id: String, open_party: Callable) -> void:
+	var s := WorldDefs.get_settlement(id)
+	var kind_name: String = {"town": "Town", "village": "Village", "castle": "Castle"}[s["kind"]]
+	var m := UITheme.modal(parent, s["name"], 800)
+	var root: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	vb.add_child(UITheme.label("%s. %s" % [kind_name, s["blurb"]], 22))
+	var status := UITheme.label("", 24)
+	vb.add_child(status)
+	var row := HBoxContainer.new()
+	vb.add_child(row)
+	var unit_name := TroopDefs.display_name(s["recruit_type"])
+	var one := UITheme.button("Recruit 1", func(): pass, UITheme.GREEN, Vector2(220, 68))
+	var many := UITheme.button("Recruit all I can", func(): pass, UITheme.GREEN, Vector2(300, 68))
+	row.add_child(one)
+	row.add_child(many)
+	var refresh := func():
+		var avail := GameState.recruits_available(id)
+		status.text = "%s for hire: %d   (%d gold each)   You have %d gold" % [unit_name + "s", avail, s["recruit_cost"], GameState.gold]
+		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"]
+		many.disabled = one.disabled
+	one.pressed.connect(func():
+		GameState.recruit(id, 1)
+		refresh.call())
+	many.pressed.connect(func():
+		GameState.recruit(id, 99)
+		refresh.call())
+	refresh.call()
+	if s["max_recruits"] > 0:
+		vb.add_child(UITheme.label("New recruits arrive every day.", 20, Color(0.45, 0.35, 0.3)))
+	var row2 := HBoxContainer.new()
+	vb.add_child(row2)
+	row2.add_child(UITheme.button("Party and upgrades", func(): open_party.call(), UITheme.BLUE, Vector2(300, 68)))
+	row2.add_child(UITheme.button("Leave", func():
+		GameState.save_game()
+		root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(200, 68)))
+	GameState.save_game()
