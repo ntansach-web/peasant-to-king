@@ -1,0 +1,41 @@
+class_name FactionDefs
+## The Four Kingdoms (docs/FACTIONS.md). Data only for now: Phase 2 will
+## read this to colour settlements and give each nation's troops their look.
+## Troop stats stay in TroopDefs (no faction counters, docs/VISION.md).
+
+const FACTIONS := {
+	"oakmere": {
+		"name": "Oakmere Kingdom", "colors": [Color(0.27, 0.48, 0.33), Color(0.89, 0.74, 0.38), Color(0.95, 0.91, 0.80)],
+		"banner": "golden oak", "ruler": "King Tater the Third", "region": "farmland",
+		"towns": 3, "castles": 4, "player_start": true,
+		# outfit overrides merged over ChibiFactory.OUTFITS (look only)
+		"look": {"tunic": Color(0.30, 0.55, 0.32), "trim": Color(0.89, 0.74, 0.38)},
+	},
+	"frostboulder": {
+		"name": "Frostboulder Dominion", "colors": [Color(0.27, 0.42, 0.68), Color(0.78, 0.80, 0.84), Color(0.95, 0.97, 1.0)],
+		"banner": "white bear with a hammer", "ruler": "King Bjorn", "region": "snowy mountains",
+		"towns": 2, "castles": 5,
+		"look": {"tunic": Color(0.40, 0.58, 0.82), "fur": true, "pauldrons": Color(0.78, 0.80, 0.84)},
+	},
+	"sunwhistle": {
+		"name": "Sunwhistle Realm", "colors": [Color(0.86, 0.55, 0.25), Color(0.25, 0.62, 0.62), Color(0.93, 0.84, 0.50)],
+		"banner": "smiling sun with crossed swords", "ruler": "Queen Penny Pinch", "region": "desert oases",
+		"towns": 4, "castles": 3,
+		"look": {"tunic": Color(0.90, 0.60, 0.28), "scarf": Color(0.25, 0.62, 0.62), "trim": Color(0.80, 0.55, 0.25)},
+	},
+	"moonthorn": {
+		"name": "Moonthorn Empire", "colors": [Color(0.44, 0.28, 0.60), Color(0.18, 0.18, 0.22), Color(0.78, 0.70, 0.88)],
+		"banner": "raven beneath a crescent moon", "ruler": "Emperor Doombert", "region": "misty swamps",
+		"towns": 3, "castles": 4,
+		"look": {"tunic": Color(0.25, 0.24, 0.30), "cape": Color(0.44, 0.28, 0.60), "pauldrons": Color(0.30, 0.28, 0.36)},
+	},
+}
+
+
+static func get_faction(id: String) -> Dictionary:
+	return FACTIONS.get(id, {})
+
+
+## Look overrides for one troop type of a nation (same for every type for now).
+static func outfit(faction: String, _type: String) -> Dictionary:
+	return get_faction(faction).get("look", {})
