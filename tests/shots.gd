@@ -21,6 +21,23 @@ func _ready() -> void:
 	await _wait(30)
 	await _shot("02_map")
 	var map: CampaignMap = main.current
+	# close-ups of each kind of place
+	map.paused = true
+	var spots := {"town": WorldDefs.SETTLEMENTS[0]["pos"], "castle": Vector2.ZERO, "village": Vector2.ZERO, "camp": WorldDefs.HIDEOUTS[0]}
+	for st in WorldDefs.SETTLEMENTS:
+		if st["kind"] in ["castle", "village"]:
+			spots[st["kind"]] = st["pos"]
+	for k in spots:
+		var sp: Vector2 = spots[k]
+		map.set_process(false)
+		map.party_node.visible = false
+		map.cam.position = Vector3(sp.x, 9.5, sp.y + 12.0)
+		map.cam.look_at(Vector3(sp.x, 1.0, sp.y))
+		await _wait(5)
+		await _shot("02_place_" + k)
+	map.party_node.visible = true
+	map.set_process(true)
+	map.paused = false
 	map.hud.open_settlement("brindleford")
 	await _wait(10)
 	await _shot("03_town")

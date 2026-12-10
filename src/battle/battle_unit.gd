@@ -21,6 +21,7 @@ var speed := 3.6
 var ranged := false
 var radius := 0.32
 var scale := CROWD_SCALE
+var look_level := 1         # hero outfit stage (farm boy / captain / king)
 
 var position := Vector3.ZERO
 var rotation := Vector3.ZERO
@@ -79,7 +80,7 @@ func setup(p_type: String, p_team: int, stats := {}) -> void:
 func make_node(parent: Node3D) -> void:
 	node = Node3D.new()
 	parent.add_child(node)
-	var model := ChibiFactory.build(type, team)
+	var model := ChibiFactory.build(type, team, true, look_level)
 	model.scale = Vector3.ONE * scale
 	node.add_child(model)
 	_body = model.get_node("Body")

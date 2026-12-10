@@ -19,7 +19,7 @@ var _walk_t := 0.0
 func _ready() -> void:
 	_build_world()
 	party_node = Node3D.new()
-	var model := ChibiFactory.build("hero", 0, false)
+	var model := ChibiFactory.build("hero", 0, false, int(GameState.hero["level"]))
 	model.scale = Vector3.ONE * 2.0
 	party_node.add_child(model)
 	Palette.part(party_node, Palette.cyl(0.05, 0.05, 3.0), Palette.WOOD, Vector3(-0.8, 1.5, 0.3))
@@ -100,6 +100,8 @@ func _process(delta: float) -> void:
 	if not paused:
 		step(delta, hud.get_move() if hud else Vector2.ZERO)
 	_update_camera(delta)
+	for sails in get_tree().get_nodes_in_group("windmill_sails"):
+		sails.rotation.z -= delta * 0.8
 
 
 ## One simulation tick (exposed so tests can drive the map).

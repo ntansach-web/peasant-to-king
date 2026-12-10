@@ -1,7 +1,6 @@
 class_name WorldArt
 ## Procedural scenery for map and battlefield: buildings, trees, lighting.
 
-const ROOF_COLORS := [Color(0.88, 0.35, 0.28), Color(0.95, 0.55, 0.25), Color(0.35, 0.55, 0.85), Color(0.55, 0.40, 0.75)]
 
 
 static func add_environment(parent: Node3D, sky := Color(0.55, 0.78, 0.95)) -> void:
@@ -33,87 +32,399 @@ static func ground(parent: Node3D, size: Vector2, color: Color) -> MeshInstance3
 	return mi
 
 
-static func house(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator, s := 1.0) -> void:
+# ------------------------------------------------------------------ map locations
+# Styled after docs/concept/map_icons_v1.png: each place sits on its own little
+# grassy island. All solid parts are baked into ONE vertex-coloured mesh per
+# place (cached across scenes), so the whole map stays a handful of draw calls.
+# Only glowing bits (fires, torches) and the windmill sails stay separate.
+
+const THATCH := Color(0.98, 0.80, 0.32)
+const THATCH_DARK := Color(0.86, 0.64, 0.24)
+const BEAM := Color(0.47, 0.29, 0.16)
+const WINDOW := Color(1.0, 0.86, 0.42)
+const LEAF := Color(0.42, 0.66, 0.26)
+const BANNER_RED := Color(0.78, 0.18, 0.18)
+const ISLAND_GRASS := Color(0.55, 0.78, 0.34)
+const ISLAND_EDGE := Color(0.80, 0.62, 0.38)
+
+static var _bake_cache := {}
+
+
+## Returns the place's root node. `build` fills a Node3D with solid parts.
+static func _place(parent: Node3D, pos: Vector3, key: String, build: Callable) -> Node3D:
 	var n := Node3D.new()
 	n.position = pos
-	n.rotation.y = rng.randf_range(-0.4, 0.4)
-	n.scale = Vector3.ONE * s
 	parent.add_child(n)
-	var w := rng.randf_range(1.6, 2.2)
-	var d := rng.randf_range(1.4, 1.9)
-	Palette.part(n, Palette.box(Vector3(w, 1.3, d)), Palette.WALL, Vector3(0, 0.65, 0))
-	var roof_col: Color = ROOF_COLORS[rng.randi() % ROOF_COLORS.size()]
-	Palette.part(n, Palette.prism(Vector3(w + 0.3, 1.0, d + 0.3)), roof_col, Vector3(0, 1.8, 0))
-	Palette.part(n, Palette.box(Vector3(0.45, 0.75, 0.05)), Palette.WOOD, Vector3(0, 0.38, -d / 2 - 0.01))
-	Palette.part(n, Palette.box(Vector3(0.35, 0.35, 0.05)), Color(0.55, 0.8, 1.0), Vector3(w * 0.28, 0.85, -d / 2 - 0.01))
+	if not _bake_cache.has(key):
+		var solid := Node3D.new()
+		build.call(solid)
+		_bake_cache[key] = ChibiFactory._merge(solid, [])
+		solid.free()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _bake_cache[key]
+	mi.material_override = ChibiFactory.crowd_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(mi)
+	return n
+
+
+static func _p(s: Node3D, mesh: Mesh, c: Color, pos: Vector3, scl := Vector3.ONE, rot := Vector3.ZERO) -> MeshInstance3D:
+	return Palette.part(s, mesh, c, pos, scl, rot)
+
+
+static func _island(s: Node3D, r: float, rng: RandomNumberGenerator, top := ISLAND_GRASS) -> void:
+	var blobs: Array = [[Vector2.ZERO, r]]
+	for i in 5:
+		var a := TAU * i / 5.0 + rng.randf_range(-0.3, 0.3)
+		blobs.append([Vector2(cos(a), sin(a)) * r * 0.42, r * snappedf(rng.randf_range(0.56, 0.66), 0.02)])
+	for b in blobs:
+		var c: Vector2 = b[0]
+		var br: float = b[1]
+		_p(s, Palette.cyl(br * 1.03, br * 1.1, 0.3, 18), ISLAND_EDGE, Vector3(c.x, -0.1, c.y))
+		_p(s, Palette.cyl(br, br, 0.04, 18), top, Vector3(c.x, 0.07, c.y))
+
+
+static func _tree(s: Node3D, pos: Vector3, sc := 1.0) -> void:
+	_p(s, Palette.cyl(0.14, 0.2, 1.0, 6), Palette.WOOD, pos + Vector3(0, 0.5, 0) * sc, Vector3.ONE * sc)
+	var blobs := [Vector3(0, 1.55, 0), Vector3(-0.45, 1.2, 0.15), Vector3(0.45, 1.25, -0.1), Vector3(0.05, 1.15, 0.4)]
+	for i in blobs.size():
+		var bs: float = [0.75, 0.55, 0.55, 0.5][i] * sc
+		_p(s, Palette.ball(1.0), LEAF.lightened(0.04 * i), pos + blobs[i] * sc, Vector3(bs, bs * 0.9, bs))
+
+
+static func _bush(s: Node3D, pos: Vector3, sc := 0.45) -> void:
+	_p(s, Palette.ball(1.0), LEAF.lightened(0.08), pos + Vector3(0, sc * 0.5, 0), Vector3(sc, sc * 0.8, sc))
+	_p(s, Palette.ball(1.0), LEAF, pos + Vector3(sc * 0.7, sc * 0.4, 0.1), Vector3(sc, sc * 0.75, sc) * 0.75)
+
+
+static func _rock(s: Node3D, pos: Vector3, sc := 0.4) -> void:
+	_p(s, Palette.ball(1.0), Color(0.66, 0.66, 0.68), pos + Vector3(0, sc * 0.3, 0), Vector3(sc * 1.2, sc * 0.75, sc))
+
+
+static func _barrel(s: Node3D, pos: Vector3) -> void:
+	_p(s, Palette.cyl(0.24, 0.24, 0.55, 10), Color(0.62, 0.40, 0.22), pos + Vector3(0, 0.28, 0))
+	for y in [0.1, 0.46]:
+		_p(s, Palette.cyl(0.255, 0.255, 0.05, 10), Color(0.35, 0.30, 0.28), pos + Vector3(0, y, 0))
+
+
+static func _flag(s: Node3D, top: Vector3, h := 1.2, c := BANNER_RED) -> void:
+	_p(s, Palette.cyl(0.04, 0.05, h, 6), Palette.WOOD, top + Vector3(0, h / 2, 0))
+	_p(s, Palette.ball(1.0), Palette.WOOD, top + Vector3(0, h + 0.04, 0), Vector3.ONE * 0.08)
+	_p(s, Palette.box(Vector3(0.55, 0.38, 0.04)), c, top + Vector3(0.3, h - 0.22, 0), Vector3.ONE, Vector3(0, -12, 4))
+	_p(s, Palette.box(Vector3(0.35, 0.26, 0.04)), c, top + Vector3(0.72, h - 0.24, 0.07), Vector3.ONE, Vector3(0, 18, -6))
+
+
+## Timber-framed cottage with a thatched roof, door and glowing windows facing +Z
+## (towards the map camera). ridge_x turns the roof sideways for variety.
+static func _cottage(s: Node3D, pos: Vector3, w: float, d: float, h: float, ridge_x := false) -> float:
+	var n := Node3D.new()
+	n.position = pos
+	s.add_child(n)
+	_p(n, Palette.box(Vector3(w + 0.14, 0.28, d + 0.14)), Palette.STONE, Vector3(0, 0.14, 0))
+	_p(n, Palette.box(Vector3(w, h, d)), Palette.WALL, Vector3(0, 0.28 + h / 2, 0))
+	for x in [-w / 2, w / 2]:
+		for z in [-d / 2, d / 2]:
+			_p(n, Palette.box(Vector3(0.12, h, 0.12)), BEAM, Vector3(x, 0.28 + h / 2, z))
+	_p(n, Palette.box(Vector3(w, 0.1, 0.08)), BEAM, Vector3(0, 0.28 + h * 0.55, d / 2 + 0.01))
+	_p(n, Palette.box(Vector3(0.08, h * 0.62, 0.05)), BEAM, Vector3(-w * 0.3, 0.28 + h * 0.28, d / 2 + 0.03), Vector3.ONE, Vector3(0, 0, 32))
+	_p(n, Palette.box(Vector3(0.42, 0.72, 0.06)), Palette.WOOD.darkened(0.15), Vector3(w * 0.18, 0.64, d / 2 + 0.03))
+	_p(n, Palette.box(Vector3(0.3, 0.3, 0.06)), WINDOW, Vector3(-w * 0.26, 0.28 + h * 0.76, d / 2 + 0.03))
+	_p(n, Palette.box(Vector3(0.06, 0.34, 0.07)), BEAM, Vector3(-w * 0.26, 0.28 + h * 0.76, d / 2 + 0.04))
+	var rh := h * 0.7 + 0.5
+	var ry := 0.28 + h + rh / 2 - 0.06
+	if ridge_x:
+		_p(n, Palette.prism(Vector3(d + 0.5, rh, w + 0.4)), THATCH_DARK, Vector3(0, ry - 0.06, 0), Vector3.ONE, Vector3(0, 90, 0))
+		_p(n, Palette.prism(Vector3(d + 0.36, rh, w + 0.52)), THATCH, Vector3(0, ry, 0), Vector3.ONE, Vector3(0, 90, 0))
+	else:
+		_p(n, Palette.prism(Vector3(w + 0.5, rh, d + 0.4)), THATCH_DARK, Vector3(0, ry - 0.06, 0))
+		_p(n, Palette.prism(Vector3(w + 0.36, rh, d + 0.52)), THATCH, Vector3(0, ry, 0))
+		_p(n, Palette.box(Vector3(0.24, 0.24, 0.06)), WINDOW, Vector3(0, ry - 0.05, d / 2 + 0.27))
+	return 0.28 + h + rh   # roof top height
 
 
 static func town(parent: Node3D, pos: Vector3, seed_val: int) -> Node3D:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_val
-	var n := Node3D.new()
-	n.position = pos
-	parent.add_child(n)
-	Palette.part(n, Palette.cyl(4.6, 4.8, 0.1, 24), Palette.DIRT, Vector3(0, 0.03, 0))
-	for i in 7:
-		var a := TAU * i / 7.0 + rng.randf_range(-0.2, 0.2)
-		var r := rng.randf_range(2.4, 3.4)
-		house(n, Vector3(cos(a) * r, 0, sin(a) * r), rng)
-	# central tower with banner
-	Palette.part(n, Palette.cyl(0.8, 0.9, 3.2), Palette.STONE, Vector3(0, 1.6, 0))
-	Palette.part(n, Palette.cyl(0.0, 1.1, 1.3), Color(0.35, 0.55, 0.85), Vector3(0, 3.85, 0))
-	Palette.part(n, Palette.cyl(0.04, 0.04, 1.4), Palette.WOOD, Vector3(0, 5.0, 0))
-	Palette.part(n, Palette.box(Vector3(0.9, 0.5, 0.04)), Palette.GOLD, Vector3(0.45, 5.4, 0))
-	return n
+	return _place(parent, pos, "town%d" % seed_val, func(s: Node3D) -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_val
+		_island(s, 5.4, rng, Color(0.60, 0.78, 0.36))
+		# sandy plaza + cobblestones leading to the camera side
+		_p(s, Palette.cyl(2.6, 2.6, 0.03, 18), Palette.DIRT.lightened(0.1), Vector3(0.2, 0.1, 1.4), Vector3(1.2, 1, 1))
+		for i in 26:
+			var cp := Vector3(rng.randf_range(-2.2, 2.6), 0.12, rng.randf_range(0.4, 4.6))
+			_p(s, Palette.cyl(0.22, 0.24, 0.05, 6), Color(0.74, 0.72, 0.70).darkened(rng.randf() * 0.12), cp, Vector3(rng.randf_range(0.8, 1.3), 1, 1))
+		# great hall with a sword banner
+		var top := _cottage(s, Vector3(0, 0, -1.2), 2.4, 2.2, 2.4)
+		_p(s, Palette.box(Vector3(0.72, 1.0, 0.05)), BANNER_RED, Vector3(-0.55, 1.75, -0.04))
+		_p(s, Palette.box(Vector3(0.78, 0.08, 0.07)), BEAM, Vector3(-0.55, 2.28, -0.03))
+		for r in [-40, 40]:
+			_p(s, Palette.box(Vector3(0.06, 0.62, 0.03)), Palette.STEEL, Vector3(-0.55, 1.78, -0.01), Vector3.ONE, Vector3(0, 0, r))
+		_flag(s, Vector3(0, top - 0.1, -1.2))
+		# side cottages
+		var t2 := _cottage(s, Vector3(-2.7, 0, -0.3), 2.0, 1.7, 1.4, true)
+		_p(s, Palette.box(Vector3(0.4, 1.0, 0.4)), Palette.STONE.darkened(0.15), Vector3(-3.2, t2 - 0.1, -0.6))
+		for k in 3:
+			_p(s, Palette.ball(1.0), Color(0.93, 0.93, 0.93), Vector3(-3.2 + k * 0.12, t2 + 0.55 + k * 0.4, -0.6 - k * 0.05), Vector3.ONE * (0.22 + k * 0.07))
+		_cottage(s, Vector3(2.6, 0, -0.7), 1.8, 1.6, 1.3, true)
+		var t4 := _cottage(s, Vector3(3.0, 0, 1.7), 1.4, 1.3, 1.0)
+		_p(s, Palette.cyl(0.07, 0.07, 0.7, 6), Palette.WOOD.darkened(0.2), Vector3(3.4, t4 - 0.3, 1.5))
+		# market stall with a striped awning and produce crates
+		var st := Vector3(-1.9, 0, 2.0)
+		for x in [-0.7, 0.7]:
+			for z in [-0.35, 0.35]:
+				_p(s, Palette.box(Vector3(0.08, 1.3, 0.08)), BEAM, st + Vector3(x, 0.7, z))
+		_p(s, Palette.box(Vector3(1.5, 0.45, 0.7)), Palette.WOOD, st + Vector3(0, 0.35, 0.1))
+		for k in 6:
+			var c := BANNER_RED.lightened(0.15) if k % 2 == 0 else Color(0.98, 0.94, 0.88)
+			_p(s, Palette.box(Vector3(0.27, 0.05, 1.05)), c, st + Vector3(-0.68 + k * 0.27, 1.42, 0.1), Vector3.ONE, Vector3(-22, 0, 0))
+		for k in 5:
+			var fc: Color = [Color(0.92, 0.25, 0.2), Color(0.45, 0.75, 0.3), Color(0.95, 0.6, 0.2)][k % 3]
+			_p(s, Palette.ball(1.0), fc, st + Vector3(-0.55 + k * 0.27, 0.66, 0.25), Vector3.ONE * 0.11)
+		# barrels, sacks, bushes, trees
+		_barrel(s, Vector3(-3.7, 0.08, 1.4))
+		_barrel(s, Vector3(-3.3, 0.08, 1.9))
+		_barrel(s, Vector3(1.5, 0.08, 2.9))
+		_p(s, Palette.ball(1.0), Color(0.85, 0.75, 0.55), Vector3(1.95, 0.3, 3.0), Vector3(0.24, 0.28, 0.22))
+		_tree(s, Vector3(-3.6, 0.08, -2.6), 1.1)
+		_tree(s, Vector3(3.7, 0.08, -2.4), 1.0)
+		_tree(s, Vector3(1.2, 0.08, -3.6), 0.9)
+		_bush(s, Vector3(-4.4, 0.08, 0.4))
+		_bush(s, Vector3(4.4, 0.08, 0.2))
+		_bush(s, Vector3(-0.6, 0.08, 3.9), 0.35)
+	)
 
 
 static func village(parent: Node3D, pos: Vector3, seed_val: int) -> Node3D:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_val
-	var n := Node3D.new()
-	n.position = pos
-	parent.add_child(n)
-	for i in 3:
-		var a := TAU * i / 3.0 + 0.5
-		house(n, Vector3(cos(a) * 1.8, 0, sin(a) * 1.8), rng, 0.8)
-	# crop fields
-	for i in 3:
-		var fp := Vector3(rng.randf_range(-4, 4), 0.02, rng.randf_range(2.5, 4.5))
-		Palette.part(n, Palette.box(Vector3(2.2, 0.05, 1.6)), [Palette.STRAW, Color(0.6, 0.8, 0.3), Color(0.85, 0.65, 0.35)][i], fp)
+	var n := _place(parent, pos, "village%d" % seed_val, func(s: Node3D) -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_val
+		_island(s, 4.9, rng)
+		# stone path
+		for i in 12:
+			var t := i / 11.0
+			_p(s, Palette.cyl(0.24, 0.26, 0.05, 6), Color(0.80, 0.77, 0.70), Vector3(lerpf(-0.2, 1.4, t) + rng.randf_range(-0.15, 0.15), 0.1, lerpf(4.3, -0.6, t)))
+		_cottage(s, Vector3(-2.5, 0, -0.6), 1.8, 1.5, 1.2, true)
+		_cottage(s, Vector3(-0.5, 0, -1.9), 1.6, 1.4, 1.2)
+		# stone windmill with a red cap
+		var wm := Vector3(2.2, 0.08, -1.5)
+		_p(s, Palette.cyl(0.72, 0.98, 2.6, 12), Color(0.80, 0.78, 0.74), wm + Vector3(0, 1.3, 0))
+		_p(s, Palette.cyl(0.77, 0.77, 0.12, 12), Color(0.66, 0.64, 0.62), wm + Vector3(0, 1.6, 0))
+		_p(s, Palette.box(Vector3(0.5, 0.75, 0.08)), Palette.WOOD.darkened(0.15), wm + Vector3(0, 0.4, 0.92))
+		_p(s, Palette.cyl(0.25, 0.25, 0.08, 10), Palette.WOOD.darkened(0.15), wm + Vector3(0, 0.78, 0.92), Vector3.ONE, Vector3(90, 0, 0))
+		_p(s, Palette.cyl(0.0, 0.95, 1.0, 12), Color(0.82, 0.32, 0.26), wm + Vector3(0, 3.1, 0))
+		# fenced wheat field
+		var wf := Vector3(1.8, 0.08, 1.7)
+		_p(s, Palette.box(Vector3(2.5, 0.06, 1.8)), Color(0.62, 0.48, 0.30), wf)
+		for gx in 6:
+			for gz in 4:
+				var wp := wf + Vector3(-1.0 + gx * 0.4, 0.3, -0.62 + gz * 0.42)
+				_p(s, Palette.cyl(0.0, 0.17, 0.6, 5), THATCH.lightened(0.05) if (gx + gz) % 2 == 0 else THATCH, wp)
+		_fence(s, wf, Vector2(2.7, 2.0))
+		# cabbage patch
+		var cb := Vector3(-1.6, 0.08, 1.7)
+		_p(s, Palette.box(Vector3(1.6, 0.08, 1.1)), Color(0.45, 0.32, 0.20), cb)
+		for k in 6:
+			_p(s, Palette.ball(1.0), Color(0.42, 0.68, 0.36).lightened((k % 2) * 0.1), cb + Vector3(-0.5 + (k % 3) * 0.5, 0.2, -0.25 + (k / 3) * 0.5), Vector3(0.2, 0.17, 0.2))
+		_fence(s, cb, Vector2(1.8, 1.3))
+		# hay bales
+		for k in 3:
+			_p(s, Palette.box(Vector3(0.5, 0.36, 0.36)), THATCH, Vector3(-3.4 + (k % 2) * 0.52, 0.26 + (k / 2) * 0.36, 2.0 - (k / 2) * 0.05))
+		# a chicken
+		var ch := Vector3(0.3, 0.08, 3.4)
+		_p(s, Palette.ball(1.0), Color(0.98, 0.97, 0.93), ch + Vector3(0, 0.2, 0), Vector3(0.18, 0.16, 0.22))
+		_p(s, Palette.ball(1.0), Color(0.98, 0.97, 0.93), ch + Vector3(0, 0.38, 0.12), Vector3.ONE * 0.1)
+		_p(s, Palette.ball(1.0), Color(0.9, 0.2, 0.2), ch + Vector3(0, 0.48, 0.12), Vector3(0.03, 0.05, 0.05))
+		_p(s, Palette.cyl(0.0, 0.03, 0.08, 4), Color(1.0, 0.65, 0.15), ch + Vector3(0, 0.37, 0.24), Vector3.ONE, Vector3(90, 0, 0))
+		_tree(s, Vector3(-3.4, 0.08, -2.4), 1.1)
+		_tree(s, Vector3(-1.6, 0.08, -3.5), 0.9)
+		_bush(s, Vector3(3.9, 0.08, 0.0))
+		_bush(s, Vector3(-4.1, 0.08, 0.9), 0.38)
+	)
+	# turning sails (separate node so they can spin)
+	var sails := Node3D.new()
+	sails.position = Vector3(2.2, 2.85, -0.45)
+	sails.add_to_group("windmill_sails")
+	n.add_child(sails)
+	Palette.part(sails, Palette.ball(1.0), Palette.WOOD, Vector3.ZERO, Vector3.ONE * 0.16)
+	for k in 4:
+		var arm := Node3D.new()
+		arm.rotation.z = k * PI / 2 + 0.4
+		sails.add_child(arm)
+		Palette.part(arm, Palette.box(Vector3(0.1, 1.7, 0.05)), Palette.WOOD, Vector3(0, 0.85, 0.05))
+		Palette.part(arm, Palette.box(Vector3(0.48, 1.25, 0.03)), Color(0.97, 0.92, 0.80), Vector3(0.27, 1.0, 0.06))
 	return n
+
+
+static func _fence(s: Node3D, c: Vector3, size: Vector2) -> void:
+	var hx := size.x / 2
+	var hz := size.y / 2
+	for side in 4:
+		var horizontal := side < 2
+		var len := size.x if horizontal else size.y
+		var posts := int(len / 0.45) + 1
+		for k in posts:
+			var t := -len / 2 + k * len / (posts - 1)
+			var p := Vector3(t, 0, hz if side == 0 else -hz) if horizontal else Vector3(hx if side == 2 else -hx, 0, t)
+			_p(s, Palette.box(Vector3(0.07, 0.42, 0.07)), BEAM, c + p + Vector3(0, 0.21, 0))
+		for y in [0.18, 0.34]:
+			var rp := Vector3(0, y, hz if side == 0 else -hz) if horizontal else Vector3(hx if side == 2 else -hx, y, 0)
+			var rs := Vector3(len, 0.05, 0.04) if horizontal else Vector3(0.04, 0.05, len)
+			_p(s, Palette.box(rs), Palette.WOOD, c + rp)
+
+
+static func _merlons(s: Node3D, center: Vector3, along_x: bool, length: float, y: float, thick: float) -> void:
+	var count := int(length / 0.62)
+	for k in count:
+		var t := -length / 2 + (k + 0.5) * length / count
+		var p := center + (Vector3(t, y, 0) if along_x else Vector3(0, y, t))
+		_p(s, Palette.box(Vector3(0.36, 0.36, thick) if along_x else Vector3(thick, 0.36, 0.36)), Palette.STONE, p)
+
+
+static func _round_tower(s: Node3D, p: Vector3, r: float, h: float, roofed: bool) -> void:
+	_p(s, Palette.cyl(r, r * 1.06, h, 14), Palette.STONE.darkened(0.05), p + Vector3(0, h / 2, 0))
+	_p(s, Palette.cyl(r * 1.12, r * 1.12, 0.22, 14), Palette.STONE.lightened(0.05), p + Vector3(0, h - 0.02, 0))
+	_p(s, Palette.box(Vector3(0.16, 0.36, 0.1)), Color(0.25, 0.22, 0.24), p + Vector3(0, h * 0.62, r + 0.01))
+	if roofed:
+		_p(s, Palette.cyl(0.0, r * 1.3, r * 1.6, 14), Color(0.80, 0.27, 0.24), p + Vector3(0, h + r * 0.8, 0))
+		_flag(s, p + Vector3(0, h + r * 1.5, 0), 1.0)
+	else:
+		for k in 7:
+			var a := TAU * k / 7.0
+			_p(s, Palette.box(Vector3(0.34, 0.36, 0.3)), Palette.STONE, p + Vector3(cos(a) * r * 0.95, h + 0.26, sin(a) * r * 0.95), Vector3.ONE, Vector3(0, -rad_to_deg(a), 0))
 
 
 static func castle(parent: Node3D, pos: Vector3) -> Node3D:
-	var n := Node3D.new()
-	n.position = pos
-	parent.add_child(n)
-	var half := 3.2
-	for side in 4:
-		var horizontal := side % 2 == 0
-		var off := half if side < 2 else -half
-		var p := Vector3(0, 1.1, off) if horizontal else Vector3(off, 1.1, 0)
-		var sz := Vector3(half * 2, 2.2, 0.6) if horizontal else Vector3(0.6, 2.2, half * 2)
-		Palette.part(n, Palette.box(sz), Palette.STONE, p)
-	for cx in [-half, half]:
-		for cz in [-half, half]:
-			Palette.part(n, Palette.cyl(0.9, 1.0, 3.4), Palette.STONE.darkened(0.1), Vector3(cx, 1.7, cz))
-			Palette.part(n, Palette.cyl(0.0, 1.15, 1.4), Color(0.85, 0.25, 0.25), Vector3(cx, 4.1, cz))
-	Palette.part(n, Palette.box(Vector3(2.6, 4.2, 2.6)), Palette.STONE.lightened(0.1), Vector3(0, 2.1, 0))
-	Palette.part(n, Palette.prism(Vector3(3.0, 1.4, 3.0)), Color(0.85, 0.25, 0.25), Vector3(0, 4.9, 0))
-	Palette.part(n, Palette.box(Vector3(1.2, 1.5, 0.1)), Palette.WOOD, Vector3(0, 0.75, half + 0.31))
-	Palette.part(n, Palette.cyl(0.05, 0.05, 2.0), Palette.WOOD, Vector3(0, 6.4, 0))
-	Palette.part(n, Palette.box(Vector3(1.2, 0.7, 0.04)), Color(0.85, 0.25, 0.25), Vector3(0.6, 7.0, 0))
+	var n := _place(parent, pos, "castle", func(s: Node3D) -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 77
+		_island(s, 5.8, rng)
+		var half := 2.9
+		var wh := 2.3
+		# curtain walls with crenellations
+		_p(s, Palette.box(Vector3(half * 2, wh, 0.7)), Palette.STONE, Vector3(0, wh / 2, -half))
+		_merlons(s, Vector3(0, 0, -half), true, half * 2, wh + 0.18, 0.7)
+		for x in [-half, half]:
+			_p(s, Palette.box(Vector3(0.7, wh, half * 2)), Palette.STONE, Vector3(x, wh / 2, 0))
+			_merlons(s, Vector3(x, 0, 0), false, half * 2, wh + 0.18, 0.7)
+		_p(s, Palette.box(Vector3(half * 2, wh, 0.7)), Palette.STONE.lightened(0.04), Vector3(0, wh / 2, half))
+		_merlons(s, Vector3(0, 0, half), true, half * 2, wh + 0.18, 0.7)
+		# a few lighter blocks so the walls read as stonework
+		for k in 14:
+			_p(s, Palette.box(Vector3(0.42, 0.24, 0.05)), Palette.STONE.lightened(0.12), Vector3(rng.randf_range(-2.5, 2.5), rng.randf_range(0.3, 2.0), half + 0.36))
+		# keep with the royal crown banner
+		_p(s, Palette.box(Vector3(2.4, 4.0, 2.0)), Palette.STONE.lightened(0.06), Vector3(0, 2.0, -0.8))
+		_merlons(s, Vector3(0, 0, 0.2), true, 2.4, 4.18, 0.3)
+		_merlons(s, Vector3(0, 0, -1.8), true, 2.4, 4.18, 0.3)
+		_p(s, Palette.box(Vector3(1.0, 1.25, 0.05)), BANNER_RED, Vector3(0, 3.1, 0.23))
+		_p(s, Palette.box(Vector3(1.1, 0.08, 0.08)), BEAM, Vector3(0, 3.75, 0.24))
+		_p(s, Palette.box(Vector3(0.5, 0.14, 0.04)), Palette.GOLD, Vector3(0, 2.95, 0.27))
+		for k in 3:
+			_p(s, Palette.cyl(0.0, 0.08, 0.22, 4), Palette.GOLD, Vector3(-0.2 + k * 0.2, 3.12, 0.27))
+		_round_tower(s, Vector3(1.0, 0, -1.6), 0.75, 5.0, true)
+		# corner towers: back ones roofed, front ones open-topped
+		_round_tower(s, Vector3(-half, 0, -half), 1.0, 3.4, true)
+		_round_tower(s, Vector3(half, 0, -half), 1.0, 3.2, false)
+		_round_tower(s, Vector3(-half, 0, half), 1.05, 3.0, false)
+		_round_tower(s, Vector3(half, 0, half), 1.05, 3.0, false)
+		# arched gate
+		_p(s, Palette.box(Vector3(1.7, 1.7, 0.1)), Palette.STONE.lightened(0.15), Vector3(0, 0.85, half + 0.36))
+		_p(s, Palette.cyl(0.85, 0.85, 0.1, 14), Palette.STONE.lightened(0.15), Vector3(0, 1.7, half + 0.36), Vector3.ONE, Vector3(90, 0, 0))
+		_p(s, Palette.box(Vector3(1.3, 1.5, 0.12)), Palette.WOOD.darkened(0.1), Vector3(0, 0.75, half + 0.4))
+		_p(s, Palette.cyl(0.65, 0.65, 0.12, 14), Palette.WOOD.darkened(0.1), Vector3(0, 1.5, half + 0.4), Vector3.ONE, Vector3(90, 0, 0))
+		_p(s, Palette.box(Vector3(0.04, 2.0, 0.13)), BEAM.darkened(0.3), Vector3(0, 1.0, half + 0.41))
+		for x in [-0.25, 0.25]:
+			_p(s, Palette.torus(0.06, 0.1), Color(0.3, 0.3, 0.32), Vector3(x, 0.8, half + 0.48), Vector3.ONE, Vector3(90, 0, 0))
+		# torch posts by the gate
+		for x in [-1.3, 1.3]:
+			_p(s, Palette.cyl(0.07, 0.09, 1.0, 6), Palette.WOOD.darkened(0.2), Vector3(x, 0.55, half + 0.75))
+			_p(s, Palette.cyl(0.18, 0.1, 0.18, 8), Color(0.35, 0.3, 0.28), Vector3(x, 1.12, half + 0.75))
+		# cobbles, bushes, rocks
+		for k in 9:
+			_p(s, Palette.cyl(0.24, 0.26, 0.05, 6), Color(0.76, 0.74, 0.70), Vector3(rng.randf_range(-0.7, 0.7), 0.1, half + 1.0 + k * 0.28))
+		_tree(s, Vector3(-4.6, 0.08, 1.2), 0.9)
+		_bush(s, Vector3(4.4, 0.08, 1.6))
+		_bush(s, Vector3(-2.0, 0.08, 4.4), 0.4)
+		_rock(s, Vector3(-3.3, 0.08, 4.0))
+		_rock(s, Vector3(2.4, 0.08, 4.4), 0.3)
+	)
+	for x in [-1.3, 1.3]:
+		Palette.part(n, Palette.ball(1.0), Color(1.0, 0.6, 0.15), Vector3(x, 1.35, 2.9 + 0.75), Vector3(0.16, 0.26, 0.16), Vector3.ZERO, true)
+		Palette.part(n, Palette.ball(1.0), Color(1.0, 0.92, 0.45), Vector3(x, 1.3, 2.9 + 0.8), Vector3(0.09, 0.15, 0.09), Vector3.ZERO, true)
 	return n
 
 
-static func hideout(parent: Node3D, pos: Vector3) -> void:
-	var n := Node3D.new()
-	n.position = pos
-	parent.add_child(n)
-	Palette.part(n, Palette.cyl(0.0, 1.4, 1.8, 6), Color(0.45, 0.33, 0.22), Vector3(0, 0.9, 0))
-	Palette.part(n, Palette.cyl(0.0, 1.1, 1.5, 6), Color(0.5, 0.25, 0.2), Vector3(2.2, 0.75, 0.8))
-	Palette.part(n, Palette.cyl(0.5, 0.6, 0.2), Color(0.3, 0.3, 0.3), Vector3(1.0, 0.1, -1.6))
-	Palette.part(n, Palette.sphere(0.3), Color(1.0, 0.55, 0.15), Vector3(1.0, 0.35, -1.6), Vector3.ONE, Vector3.ZERO, true)
+static func hideout(parent: Node3D, pos: Vector3) -> Node3D:
+	var n := _place(parent, pos, "camp", func(s: Node3D) -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 13
+		_island(s, 4.7, rng)
+		_p(s, Palette.cyl(3.4, 3.5, 0.03, 18), Palette.DIRT, Vector3(0, 0.1, 0.1))
+		# spiked palisade around the back, open towards the camera
+		for k in 21:
+			var a := lerpf(PI * 0.92, PI * 2.08, k / 20.0)
+			var p := Vector3(cos(a) * 3.6, 0.08, sin(a) * 3.3)
+			var h := rng.randf_range(1.3, 1.7)
+			_p(s, Palette.cyl(0.16, 0.18, h, 6), Palette.WOOD.lightened(rng.randf() * 0.1), p + Vector3(0, h / 2, 0))
+			_p(s, Palette.cyl(0.0, 0.16, 0.36, 6), Color(0.86, 0.72, 0.52), p + Vector3(0, h + 0.18, 0))
+		_p(s, Palette.box(Vector3(6.6, 0.1, 0.06)), Color(0.32, 0.3, 0.3), Vector3(0, 0.95, -3.25))
+		# a short front-left stretch of stakes
+		for k in 4:
+			var p := Vector3(-3.4 + k * 0.38, 0.08, 2.5 + k * 0.12)
+			_p(s, Palette.cyl(0.14, 0.16, 1.0, 6), Palette.WOOD, p + Vector3(0, 0.5, 0))
+			_p(s, Palette.cyl(0.0, 0.14, 0.3, 6), Color(0.86, 0.72, 0.52), p + Vector3(0, 1.15, 0))
+		# canvas tent with the skull banner
+		var t1 := Vector3(-1.5, 0.08, -0.8)
+		_p(s, Palette.prism(Vector3(2.2, 1.7, 2.0)), Color(0.93, 0.84, 0.64), t1 + Vector3(0, 0.85, 0))
+		_p(s, Palette.box(Vector3(0.5, 0.9, 0.04)), Color(0.35, 0.25, 0.18), t1 + Vector3(0.1, 0.45, 1.0))
+		for r in [-34, 34]:
+			_p(s, Palette.box(Vector3(0.08, 2.3, 0.08)), Palette.WOOD, t1 + Vector3(0, 1.0, 1.05), Vector3.ONE, Vector3(0, 0, r))
+		var bn := t1 + Vector3(-0.8, 0, 1.4)
+		_p(s, Palette.box(Vector3(0.07, 1.9, 0.07)), Palette.WOOD, bn + Vector3(0, 0.95, 0))
+		_p(s, Palette.box(Vector3(0.8, 0.95, 0.04)), BANNER_RED, bn + Vector3(0.42, 1.25, 0.03))
+		_p(s, Palette.ball(1.0), Color(0.98, 0.96, 0.92), bn + Vector3(0.42, 1.35, 0.07), Vector3(0.2, 0.18, 0.05))
+		for x in [-0.07, 0.07]:
+			_p(s, Palette.ball(1.0), Color(0.15, 0.1, 0.1), bn + Vector3(0.42 + x, 1.37, 0.1), Vector3(0.05, 0.05, 0.03))
+		for r in [-35, 35]:
+			_p(s, Palette.box(Vector3(0.5, 0.06, 0.04)), Color(0.98, 0.96, 0.92), bn + Vector3(0.42, 1.06, 0.07), Vector3.ONE, Vector3(0, 0, r))
+		# red tent
+		var t2 := Vector3(1.9, 0.08, 0.5)
+		_p(s, Palette.prism(Vector3(1.8, 1.3, 1.6)), Color(0.78, 0.30, 0.26), t2 + Vector3(0, 0.65, 0), Vector3.ONE, Vector3(0, 20, 0))
+		_p(s, Palette.box(Vector3(0.45, 0.45, 0.4)), Palette.WOOD, t2 + Vector3(0.9, 0.3, 0.9))
+		# watchtower
+		var wt := Vector3(2.3, 0.08, -2.0)
+		for x in [-0.45, 0.45]:
+			for z in [-0.45, 0.45]:
+				_p(s, Palette.box(Vector3(0.12, 2.6, 0.12)), Palette.WOOD, wt + Vector3(x, 1.3, z))
+		for r in [-40, 40]:
+			_p(s, Palette.box(Vector3(0.07, 1.3, 0.07)), Palette.WOOD.darkened(0.15), wt + Vector3(0, 0.9, 0.46), Vector3.ONE, Vector3(0, 0, r))
+		_p(s, Palette.box(Vector3(1.25, 0.12, 1.25)), Palette.WOOD.lightened(0.08), wt + Vector3(0, 2.6, 0))
+		_p(s, Palette.box(Vector3(1.25, 0.35, 0.06)), Palette.WOOD, wt + Vector3(0, 2.85, 0.6))
+		_p(s, Palette.cyl(0.0, 1.05, 0.7, 4), Color(0.82, 0.64, 0.40), wt + Vector3(0, 3.55, 0), Vector3.ONE, Vector3(0, 45, 0))
+		for x in [-0.45, 0.45]:
+			_p(s, Palette.box(Vector3(0.08, 0.6, 0.08)), Palette.WOOD, wt + Vector3(x, 3.0, 0.45))
+		_flag(s, wt + Vector3(0, 3.8, 0), 0.9)
+		# campfire ring
+		var cf := Vector3(0.2, 0.08, 1.2)
+		for k in 9:
+			var a := TAU * k / 9.0
+			_p(s, Palette.ball(1.0), Color(0.62, 0.62, 0.64), cf + Vector3(cos(a) * 0.55, 0.08, sin(a) * 0.55), Vector3(0.17, 0.12, 0.15))
+		for r in [30, -30, 90]:
+			_p(s, Palette.cyl(0.06, 0.06, 0.7, 6), Palette.WOOD.darkened(0.2), cf + Vector3(0, 0.12, 0), Vector3.ONE, Vector3(90, r, 0))
+		# barrel, stump, bench, rocks
+		_barrel(s, Vector3(0.6, 0.08, -1.5))
+		_p(s, Palette.cyl(0.32, 0.36, 0.45, 10), Palette.WOOD, Vector3(-2.5, 0.3, 1.6))
+		_p(s, Palette.cyl(0.32, 0.32, 0.02, 10), Color(0.86, 0.72, 0.52), Vector3(-2.5, 0.53, 1.6))
+		_p(s, Palette.box(Vector3(1.1, 0.1, 0.3)), Palette.WOOD.lightened(0.1), Vector3(2.4, 0.45, 2.0))
+		for x in [-0.4, 0.4]:
+			_p(s, Palette.box(Vector3(0.1, 0.4, 0.26)), Palette.WOOD, Vector3(2.4 + x, 0.28, 2.0))
+		_rock(s, Vector3(-1.0, 0.08, 3.6))
+		_rock(s, Vector3(3.6, 0.08, 1.2), 0.5)
+		_bush(s, Vector3(-4.0, 0.08, 0.6), 0.4)
+		_bush(s, Vector3(3.9, 0.08, -0.6), 0.4)
+	)
+	# the fire glows (unshaded, not baked)
+	Palette.part(n, Palette.cyl(0.0, 0.28, 0.62, 8), Color(1.0, 0.55, 0.12), Vector3(0.2, 0.5, 1.2), Vector3.ONE, Vector3.ZERO, true)
+	Palette.part(n, Palette.cyl(0.0, 0.15, 0.4, 8), Color(1.0, 0.9, 0.4), Vector3(0.2, 0.42, 1.25), Vector3.ONE, Vector3.ZERO, true)
+	return n
 
 
 ## Scatters round, bushy cartoon trees: a trunk plus a cloud of 3 leafy

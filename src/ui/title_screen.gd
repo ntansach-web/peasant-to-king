@@ -17,10 +17,14 @@ func _ready() -> void:
 	for i in 40:
 		trees.append(Vector3(rng.randf_range(-30, 30), 0, rng.randf_range(-24, -12)))
 	WorldArt.forest(self, trees)
-	var types := ["peasant", "swordsman", "hero", "archer", "peasant"]
+	# Troops flank the hero's journey: farm boy -> captain -> king.
+	var types := ["peasant", "hero", "hero", "hero", "swordsman", "archer"]
+	var levels := [1, 1, Balance.HERO_CAPTAIN_LEVEL, Balance.HERO_KING_LEVEL, 1, 1]
 	for i in types.size():
-		var c := ChibiFactory.build(types[i], 0)
-		c.position = Vector3(-4.0 + i * 2.0, 0, 0)
+		var c := ChibiFactory.build(types[i], 0, true, levels[i])
+		c.position = Vector3(-4.25 + i * 1.7, 0, 0)
+		if types[i] == "hero":
+			c.scale = Vector3.ONE * 1.15
 		add_child(c)
 		_crew.append(c)
 	_cam = Camera3D.new()

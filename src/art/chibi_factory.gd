@@ -11,6 +11,11 @@ class_name ChibiFactory
 ## acorn shield, leaf-cap archer in a green cloak, hooded bandit with a scarf.
 const OUTFITS := {
 	"hero":           {"tunic": Color(0.20, 0.45, 0.95), "legs": Color(0.30, 0.25, 0.40), "hat": "circlet", "cape": Color(0.85, 0.15, 0.20), "shield": "hero", "mouth": "smile"},
+	# Hero stages (docs/concept/hero_stages_v1.png): same messy brown hair and bold brows,
+	# the outfit grows from farm boy to captain to king as the hero levels up.
+	"hero_peasant":   {"tunic": Color(0.92, 0.82, 0.64), "legs": Color(0.55, 0.42, 0.30), "hat": "messy", "laces": true, "patch": true, "pouch": true, "brows": true, "mouth": "grin", "weapon": "staff"},
+	"hero_captain":   {"tunic": Color(0.24, 0.34, 0.66), "legs": Color(0.36, 0.26, 0.18), "hat": "messy", "pauldrons": Palette.STEEL, "straps": true, "crest": "swords", "cape": Color(0.22, 0.30, 0.68), "brows": true, "mouth": "smile", "weapon": "sword"},
+	"hero_king":      {"tunic": Color(0.18, 0.22, 0.46), "legs": Color(0.30, 0.24, 0.22), "hat": "crown", "pauldrons": Palette.GOLD, "trim": Palette.GOLD, "crest": "lion", "cape": Color(0.80, 0.14, 0.18), "ermine": true, "brows": true, "mouth": "smile", "weapon": "gold_sword"},
 	"peasant":        {"tunic": Color(0.96, 0.90, 0.78), "legs": Color(0.45, 0.52, 0.32), "hat": "straw", "overalls": Color(0.45, 0.52, 0.32), "mouth": "grin"},
 	"swordsman":      {"tunic": Color(0.38, 0.66, 0.62), "legs": Color(0.40, 0.30, 0.22), "hat": "helmet", "shield": "acorn", "mouth": "smile"},
 	"archer":         {"tunic": Color(0.42, 0.60, 0.28), "legs": Color(0.72, 0.60, 0.42), "hat": "leafcap", "cloak": Color(0.36, 0.55, 0.24), "quiver": true, "mouth": "smile"},
@@ -23,8 +28,18 @@ const HAIR := Color(0.45, 0.27, 0.14)
 const BOOTS := Color(0.45, 0.30, 0.20)
 
 
-static func build(type: String, team: int, show_ring := true) -> Node3D:
-	var o: Dictionary = OUTFITS.get(type, OUTFITS["peasant"])
+## Hero look by level: farm boy, then captain, then king.
+static func hero_stage(level: int) -> String:
+	if level >= Balance.HERO_KING_LEVEL:
+		return "hero_king"
+	if level >= Balance.HERO_CAPTAIN_LEVEL:
+		return "hero_captain"
+	return "hero_peasant"
+
+
+static func build(type: String, team: int, show_ring := true, hero_level := 1) -> Node3D:
+	var look := hero_stage(hero_level) if type == "hero" else type
+	var o: Dictionary = OUTFITS.get(look, OUTFITS["peasant"])
 	var root := Node3D.new()
 	root.name = "Chibi"
 	var team_col := Palette.FRIEND if team == 0 else Palette.ENEMY
@@ -54,6 +69,29 @@ static func build(type: String, team: int, show_ring := true) -> Node3D:
 	else:
 		Palette.part(body, Palette.cyl(0.28, 0.28, 0.06), Color(0.35, 0.25, 0.15), Vector3(0, 0.4, 0)) # belt
 		Palette.part(body, Palette.box(Vector3(0.1, 0.07, 0.04)), Palette.GOLD.darkened(0.2), Vector3(0, 0.4, -0.28))
+	if o.get("laces", false):
+		for r in [-35, 35]:
+			Palette.part(body, Palette.box(Vector3(0.16, 0.025, 0.02)), Color(0.45, 0.30, 0.18), Vector3(0, 0.66, -0.27), Vector3.ONE, Vector3(0, 0, r))
+	if o.get("patch", false):
+		Palette.part(body, Palette.sphere(0.06), Color(0.68, 0.48, 0.28), Vector3(0.14, 0.27, -0.09), Vector3(1, 1, 0.5))
+	if o.get("pouch", false):
+		Palette.part(body, Palette.box(Vector3(0.14, 0.13, 0.08)), Color(0.55, 0.34, 0.18), Vector3(-0.22, 0.34, -0.16), Vector3.ONE, Vector3(0, 40, 0))
+	if o.get("straps", false):
+		for r in [-38, 38]:
+			Palette.part(body, Palette.box(Vector3(0.05, 0.5, 0.02)), Color(0.42, 0.27, 0.15), Vector3(0, 0.6, -0.27), Vector3.ONE, Vector3(0, 0, r))
+	if o.has("trim"):
+		Palette.part(body, Palette.box(Vector3(0.3, 0.36, 0.03)), o["trim"], Vector3(0, 0.56, -0.265))
+		Palette.part(body, Palette.box(Vector3(0.24, 0.3, 0.03)), o["tunic"].lightened(0.15), Vector3(0, 0.56, -0.275))
+	match o.get("crest", ""):
+		"swords":
+			for r in [-40, 40]:
+				Palette.part(body, Palette.box(Vector3(0.025, 0.2, 0.02)), Palette.GOLD, Vector3(0, 0.6, -0.29), Vector3.ONE, Vector3(0, 0, r))
+		"lion":
+			Palette.part(body, Palette.sphere(0.075), Palette.GOLD, Vector3(0, 0.6, -0.29), Vector3(1, 1, 0.5))
+			Palette.part(body, Palette.sphere(0.04), Palette.GOLD.darkened(0.25), Vector3(0, 0.59, -0.32), Vector3(1, 1, 0.5))
+	if o.has("pauldrons"):
+		for x in [-0.27, 0.27]:
+			Palette.part(body, Palette.sphere(0.14), o["pauldrons"], Vector3(x, 0.74, 0), Vector3(1, 0.7, 1))
 	if o.has("cloak"):
 		Palette.part(body, Palette.cyl(0.2, 0.36, 0.3, 10), o["cloak"], Vector3(0, 0.66, 0.02))
 		Palette.part(body, Palette.sphere(0.04), Palette.GOLD, Vector3(0, 0.74, -0.2))
@@ -67,7 +105,7 @@ static func build(type: String, team: int, show_ring := true) -> Node3D:
 	var head_y := 1.04
 	Palette.part(body, Palette.sphere(0.38), Palette.SKIN, Vector3(0, head_y, 0))
 	Palette.part(body, Palette.sphere(0.39), HAIR, Vector3(0, head_y + 0.07, 0.05), Vector3(1, 0.85, 0.95))
-	if o["hat"] in ["straw", "leafcap", "circlet"]:
+	if o["hat"] in ["straw", "leafcap", "circlet", "messy", "crown"]:
 		Palette.part(body, Palette.sphere(0.11), HAIR, Vector3(-0.13, head_y + 0.17, -0.28), Vector3(1.3, 0.55, 0.7))
 	Palette.part(body, Palette.sphere(0.055), Palette.EYE, Vector3(-0.13, head_y + 0.02, -0.34), Vector3(1, 1.3, 0.6))
 	Palette.part(body, Palette.sphere(0.055), Palette.EYE, Vector3(0.13, head_y + 0.02, -0.34), Vector3(1, 1.3, 0.6))
@@ -75,6 +113,9 @@ static func build(type: String, team: int, show_ring := true) -> Node3D:
 	Palette.part(body, Palette.sphere(0.018), Color.WHITE, Vector3(0.145, head_y + 0.05, -0.375), Vector3.ONE, Vector3.ZERO, true)
 	Palette.part(body, Palette.sphere(0.06), Palette.CHEEK, Vector3(-0.22, head_y - 0.09, -0.28), Vector3(1, 0.6, 0.5))
 	Palette.part(body, Palette.sphere(0.06), Palette.CHEEK, Vector3(0.22, head_y - 0.09, -0.28), Vector3(1, 0.6, 0.5))
+	if o.get("brows", false):
+		Palette.part(body, Palette.box(Vector3(0.12, 0.035, 0.03)), HAIR.darkened(0.35), Vector3(-0.13, head_y + 0.13, -0.335), Vector3.ONE, Vector3(0, 0, 8))
+		Palette.part(body, Palette.box(Vector3(0.12, 0.035, 0.03)), HAIR.darkened(0.35), Vector3(0.13, head_y + 0.13, -0.335), Vector3.ONE, Vector3(0, 0, -8))
 	match o.get("mouth", "smile"):
 		"grin":
 			Palette.part(body, Palette.sphere(0.085), Color(0.55, 0.15, 0.15), Vector3(0, head_y - 0.13, -0.33), Vector3(1.1, 0.55, 0.5))
@@ -89,6 +130,11 @@ static func build(type: String, team: int, show_ring := true) -> Node3D:
 	_add_hat(body, o["hat"], head_y)
 	if o.has("cape"):
 		Palette.part(body, Palette.box(Vector3(0.5, 0.7, 0.05)), o["cape"], Vector3(0, 0.5, 0.3), Vector3.ONE, Vector3(-10, 0, 0))
+		if o.get("ermine", false):
+			Palette.part(body, Palette.box(Vector3(0.56, 0.08, 0.08)), Color(0.98, 0.95, 0.88), Vector3(0, 0.16, 0.36), Vector3.ONE, Vector3(-10, 0, 0))
+			Palette.part(body, Palette.torus(0.2, 0.33), Color(0.98, 0.95, 0.88), Vector3(0, 0.78, 0.02), Vector3(1, 1.8, 1))
+			for x in [-0.15, 0.0, 0.15]:
+				Palette.part(body, Palette.sphere(0.025), Color(0.15, 0.12, 0.1), Vector3(x, 0.8, 0.29))
 	if o.has("shield"):
 		var sh := Node3D.new()
 		sh.position = Vector3(-0.33, 0.5, -0.14)
@@ -107,7 +153,7 @@ static func build(type: String, team: int, show_ring := true) -> Node3D:
 	arm.position = Vector3(0.33, 0.55, 0)
 	body.add_child(arm)
 	Palette.part(arm, Palette.sphere(0.09), Palette.SKIN, Vector3.ZERO)
-	_add_weapon(arm, TroopDefs.get_def(type)["weapon"])
+	_add_weapon(arm, o.get("weapon", TroopDefs.get_def(type)["weapon"]))
 
 	if type == "bandit_chief":
 		root.scale = Vector3.ONE * 1.2
@@ -135,13 +181,40 @@ static func _add_hat(body: Node3D, hat: String, y: float) -> void:
 			Palette.part(body, Palette.sphere(0.41), Color(0.45, 0.45, 0.5), Vector3(0, y + 0.1, 0.02), Vector3(1, 0.75, 1))
 			Palette.part(body, Palette.cyl(0.0, 0.08, 0.35), Color(0.98, 0.95, 0.85), Vector3(-0.35, y + 0.3, 0), Vector3.ONE, Vector3(0, 0, 40))
 			Palette.part(body, Palette.cyl(0.0, 0.08, 0.35), Color(0.98, 0.95, 0.85), Vector3(0.35, y + 0.3, 0), Vector3.ONE, Vector3(0, 0, -40))
+		"messy":
+			_messy_hair(body, y)
+		"crown":
+			_messy_hair(body, y)
+			Palette.part(body, Palette.cyl(0.3, 0.27, 0.14, 12), Palette.GOLD, Vector3(0, y + 0.36, 0.03))
+			Palette.part(body, Palette.sphere(0.2), Color(0.70, 0.12, 0.16), Vector3(0, y + 0.42, 0.03), Vector3(1, 0.6, 1))
+			for i in 5:
+				var a := PI + (i - 2) * 0.55
+				var p := Vector3(sin(a) * 0.29, y + 0.47, cos(a) * 0.29 + 0.03)
+				Palette.part(body, Palette.cyl(0.0, 0.06, 0.14, 4), Palette.GOLD, p)
+				Palette.part(body, Palette.sphere(0.035), Color(0.9, 0.12, 0.15), Vector3(p.x, y + 0.37, p.z) * Vector3(1.08, 1, 1.08) + Vector3(0, 0, -0.002))
 		"circlet":
 			Palette.part(body, Palette.torus(0.33, 0.4), Palette.GOLD, Vector3(0, y + 0.25, 0), Vector3(1, 1.4, 1))
 			Palette.part(body, Palette.sphere(0.06), Color(0.3, 0.7, 1.0), Vector3(0, y + 0.27, -0.37))
 
 
+## Spiky tufts on top of the hair sphere (hero stages).
+static func _messy_hair(body: Node3D, y: float) -> void:
+	var tufts := [Vector3(-0.18, 0.3, -0.12), Vector3(0.05, 0.36, -0.18), Vector3(0.22, 0.28, -0.08), Vector3(-0.05, 0.38, 0.08), Vector3(0.2, 0.25, 0.18), Vector3(-0.24, 0.22, 0.14)]
+	for t in tufts:
+		Palette.part(body, Palette.sphere(0.13), HAIR, Vector3(t.x, y + t.y, t.z), Vector3(1, 0.8, 1))
+	Palette.part(body, Palette.sphere(0.1), HAIR, Vector3(0.14, y + 0.15, -0.3), Vector3(1.4, 0.55, 0.7), Vector3(0, 0, -20))
+
+
 static func _add_weapon(arm: Node3D, weapon: String) -> void:
 	match weapon:
+		"staff":
+			Palette.part(arm, Palette.cyl(0.035, 0.03, 1.25, 6), Palette.WOOD, Vector3(0, 0.28, -0.05))
+			Palette.part(arm, Palette.sphere(0.06), Palette.WOOD.darkened(0.15), Vector3(0, 0.9, -0.05))
+		"gold_sword":
+			Palette.part(arm, Palette.box(Vector3(0.1, 0.66, 0.035)), Palette.STEEL.lightened(0.3), Vector3(0, 0.42, -0.05))
+			Palette.part(arm, Palette.box(Vector3(0.03, 0.6, 0.04)), Color(1.0, 0.85, 0.35), Vector3(0, 0.42, -0.05), Vector3.ONE, Vector3.ZERO, true)
+			Palette.part(arm, Palette.box(Vector3(0.3, 0.06, 0.07)), Palette.GOLD, Vector3(0, 0.08, -0.05))
+			Palette.part(arm, Palette.sphere(0.04), Color(0.9, 0.12, 0.15), Vector3(0, 0.08, -0.09))
 		"sword":
 			Palette.part(arm, Palette.box(Vector3(0.08, 0.6, 0.03)), Palette.STEEL, Vector3(0, 0.38, -0.05))
 			Palette.part(arm, Palette.box(Vector3(0.26, 0.05, 0.06)), Palette.GOLD, Vector3(0, 0.08, -0.05))

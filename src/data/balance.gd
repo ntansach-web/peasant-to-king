@@ -55,3 +55,8 @@ static func bandit_composition(size: int, rng: RandomNumberGenerator) -> Array:
 	while troops.size() < size:
 		troops.append("bandit_slinger" if rng.randf() < 0.3 else "bandit")
 	return troops
+
+
+# Hero looks: farm boy -> captain -> king (placeholder until kingship exists)
+const HERO_CAPTAIN_LEVEL := 5
+const HERO_KING_LEVEL := 10

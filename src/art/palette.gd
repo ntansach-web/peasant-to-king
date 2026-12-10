@@ -49,6 +49,19 @@ static func sphere(r: float) -> SphereMesh:
 	return _meshes[key]
 
 
+## Low-poly sphere for scenery bits that get baked into big meshes.
+static func ball(r: float) -> SphereMesh:
+	var key := "ball%.3f" % r
+	if not _meshes.has(key):
+		var m := SphereMesh.new()
+		m.radius = r
+		m.height = r * 2.0
+		m.radial_segments = 9
+		m.rings = 5
+		_meshes[key] = m
+	return _meshes[key]
+
+
 static func box(size: Vector3) -> BoxMesh:
 	var key := "box%s" % size
 	if not _meshes.has(key):

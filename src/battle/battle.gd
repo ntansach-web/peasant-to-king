@@ -104,6 +104,7 @@ func _spawn_armies() -> void:
 	var hero_cfg = cfg.get("hero", null)
 	if hero_cfg != null:
 		hero = _spawn("hero", 0, -1, Vector3(0, 0, _start_z()), hero_cfg)
+		hero.look_level = int(hero_cfg.get("level", 1))
 		hero.make_node(self)
 		defend_anchor = hero.position
 	var friends: Array = cfg.get("friendly", [])
