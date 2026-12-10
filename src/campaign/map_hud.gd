@@ -17,6 +17,7 @@ var _goal: PanelContainer
 var _goal_lbl: Label
 var _goal_t := 0.0
 var _pointer: Polygon2D
+var _skip: Button
 
 
 func _ready() -> void:
@@ -31,6 +32,7 @@ func _ready() -> void:
 	joystick.anchor_top = 0.2
 	joystick.anchor_bottom = 1.0
 	_root.add_child(joystick)
+	joystick.tapped.connect(_walk_to_screen)
 
 	var bar := PanelContainer.new()
 	bar.offset_left = 16
@@ -117,6 +119,7 @@ func _ready() -> void:
 		_update_goal(), Color(0.6, 0.55, 0.5), Vector2(120, 48))
 	skip.add_theme_font_size_override("font_size", 17)
 	grow.add_child(skip)
+	_skip = skip
 	_update_goal()
 
 	_toast = UITheme.label("", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
@@ -148,17 +151,26 @@ var move_target = null    # Vector2 on the map, set by tapping/clicking the grou
 
 
 ## Tap or click on the map to walk there (mouse clicks on buttons never get here).
+## Taps anywhere work: the joystick half reports quick taps via `tapped`, and
+## the other half arrives here as a touch (mouse clicks are emulated as touches).
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+	if not (event is InputEventScreenTouch and event.pressed):
 		return
-	if map.paused or joystick.is_active() or joystick.get_global_rect().has_point(event.position):
+	if joystick.is_active() or joystick.get_global_rect().has_point(event.position):
 		return
-	var from := map.cam.project_ray_origin(event.position)
-	var dir := map.cam.project_ray_normal(event.position)
+	_walk_to_screen(event.position)
+
+
+func _walk_to_screen(screen_pos: Vector2) -> void:
+	if map.paused:
+		return
+	var from := map.cam.project_ray_origin(screen_pos)
+	var dir := map.cam.project_ray_normal(screen_pos)
 	if absf(dir.y) < 0.001:
 		return
 	var hit := from + dir * (-from.y / dir.y)
 	move_target = Vector2(hit.x, hit.z)
+	_show_tap_marker(hit)
 
 
 func get_move() -> Vector2:
@@ -204,13 +216,18 @@ func _update_goal() -> void:
 		else:
 			toast("Nice!", 1.5)
 	var on := GameState.tutorial_step != Tutorial.DONE
-	_goal.visible = on
+	# after the tips, the same panel becomes a simple "what next" tracker
+	var obj := {} if on else Tutorial.objective()
+	_goal.visible = true
+	_skip.visible = on
 	if _toast:
-		_toast.offset_top = 170 if on else 96
+		_toast.offset_top = 170
 	if on:
 		_goal_lbl.text = "Goal: " + Tutorial.text(GameState.tutorial_step)
+	else:
+		_goal_lbl.text = "Next: " + str(obj.get("text", ""))
 	if map:
-		map.guide_target = Tutorial.target(GameState.tutorial_step) if on else null
+		map.guide_target = Tutorial.target(GameState.tutorial_step) if on else obj.get("target")
 
 
 func _update_pointer() -> void:
@@ -403,3 +420,9 @@ func open_menu() -> void:
 	vb.add_child(row2)
 	row2.add_child(UITheme.button("Credits", func(): Credits.open(_root), Color(0.55, 0.5, 0.48), Vector2(280, 64)))
 	row2.add_child(UITheme.button("Title screen", func(): GameState.scene_requested.emit("title"), Color(0.55, 0.5, 0.48), Vector2(280, 64)))
+
+
+## Small ring on the ground so the player sees where a tap sends the hero.
+func _show_tap_marker(p: Vector3) -> void:
+	if map.has_method("show_tap_marker"):
+		map.show_tap_marker(p)

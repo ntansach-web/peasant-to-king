@@ -42,7 +42,7 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 12)
 	vb.add_child(cards)
-	var gold_label := _card(cards, "Gold", "+0" if res["outcome"] == "victory" else "-%d" % summary["gold_lost"], Color(0.98, 0.85, 0.35), 30, "gold")
+	var gold_label := _card(cards, "Gold", ("+%d" % summary["gold"]) if res["outcome"] == "victory" else "-%d" % summary["gold_lost"], Color(0.98, 0.85, 0.35), 30, "gold")
 	var loot_text := "Nothing this time"
 	if not summary["loot"].is_empty():
 		var names: Array = []
@@ -55,9 +55,12 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 		hero_text += "\nLevel %d!" % GameState.hero["level"]
 	_card(cards, "You", hero_text, Color(0.7, 0.85, 1.0), 30, "exp")
 	if res["outcome"] == "victory" and summary["gold"] > 0:
+		Sfx.play("coin")
+		gold_label.pivot_offset = gold_label.size / 2.0
 		var tw := gold_label.create_tween()
-		tw.tween_method(func(v: float): gold_label.text = "+%d" % int(v), 0.0, float(summary["gold"]), 1.0).set_delay(0.3)
-		tw.tween_callback(func(): Sfx.play("coin"))
+		tw.set_process_mode(Tween.TWEEN_PROCESS_IDLE)
+		tw.tween_property(gold_label, "scale", Vector2(1.25, 1.25), 0.15).set_delay(0.2)
+		tw.tween_property(gold_label, "scale", Vector2.ONE, 0.2)
 
 	if summary.get("bounty", 0) > 0:
 		vb.add_child(UITheme.label("Mercenary bounty: +%d gold!" % summary["bounty"], 24, Color(0.2, 0.45, 0.2), HORIZONTAL_ALIGNMENT_CENTER))

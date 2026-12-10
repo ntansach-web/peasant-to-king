@@ -78,6 +78,8 @@ func _ready() -> void:
 	ver.anchor_bottom = 1.0
 	ver.offset_left = 16
 	ver.offset_top = -40
+	ver.offset_right = 200
+	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
 	root.add_child(ver)
 	var cred := UITheme.button("Credits", func(): Credits.open(root), Color(0.45, 0.4, 0.38), Vector2(150, 56))
 	cred.anchor_left = 1.0

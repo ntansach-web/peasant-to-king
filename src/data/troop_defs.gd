@@ -11,7 +11,7 @@ const DEFS := {
 	"peasant": {
 		"name": "Peasant", "hp": 80, "damage": 6, "armor": 0, "range": 1.5,
 		"cooldown": 1.0, "speed": 3.8, "ranged": false, "weapon": "pitchfork",
-		"upgrades": ["swordsman", "archer", "spearman"], "upgrade_xp": 20, "upgrade_cost": 15, "tier": 1,
+		"upgrades": ["swordsman", "archer", "spearman"], "upgrade_xp": 30, "upgrade_cost": 25, "tier": 1,
 	},
 	"swordsman": {
 		"name": "Swordsman", "hp": 170, "damage": 12, "armor": 3, "range": 1.5,

@@ -20,6 +20,7 @@ static func open(parent: Control) -> void:
 	var refresh_all := func():
 		for c in row2.get_children():
 			if c.has_meta("bulk"):
+				row2.remove_child(c)
 				c.queue_free()
 		var ready_to := {}   # target type -> [count, cost each]
 		var waiting := 0
@@ -64,6 +65,7 @@ static func open(parent: Control) -> void:
 	rebuild = func():
 		refresh_all.call()
 		for c in list.get_children():
+			list.remove_child(c)
 			c.queue_free()
 		var h := GameState.hero
 		header.text = "You: level %d (%d/%d EXP), %d HP, %d damage.   Gold %d   Wages %dg a day" % [h["level"], h["xp"], Balance.hero_xp_to_next(h["level"]), GameState.hero_max_hp(), GameState.hero_damage(), GameState.gold, GameState.daily_wages()]
@@ -72,7 +74,19 @@ static func open(parent: Control) -> void:
 		var ready_types := {}
 		# soldiers ready to upgrade are listed first, with a star
 		var order: Array = GameState.roster.soldiers.duplicate()
-		order.sort_custom(func(a, b): return int(GameState.roster.is_ready_to_upgrade(a)) > int(GameState.roster.is_ready_to_upgrade(b)))
+		# stable order: ready first, then highest tier, then type and name
+		order.sort_custom(func(a, b):
+			var ra := GameState.roster.is_ready_to_upgrade(a)
+			var rb := GameState.roster.is_ready_to_upgrade(b)
+			if ra != rb:
+				return ra
+			var ta: int = TroopDefs.get_def(a["type"])["tier"]
+			var tb: int = TroopDefs.get_def(b["type"])["tier"]
+			if ta != tb:
+				return ta > tb
+			if a["type"] != b["type"]:
+				return a["type"] < b["type"]
+			return a["name"] < b["name"])
 		for s in order:
 			var row := HBoxContainer.new()
 			list.add_child(row)
@@ -103,7 +117,7 @@ static func open(parent: Control) -> void:
 					var b := UITheme.button("%s (%dg)" % [TroopDefs.display_name(to), GameState.price(d["upgrade_cost"])], func():
 						if GameState.upgrade_soldier(s["id"], to):
 							Sfx.play("recruit")
-						rebuild.call(), UITheme.GREEN if to == "swordsman" else UITheme.BLUE, Vector2(0, 52))
+						fns["rebuild"].call(), UITheme.GREEN if to == "swordsman" else UITheme.BLUE, Vector2(0, 52))
 					b.add_theme_font_size_override("font_size", 20)
 					b.disabled = GameState.gold < GameState.price(d["upgrade_cost"])
 					row.add_child(b)

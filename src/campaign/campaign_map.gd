@@ -95,7 +95,9 @@ func _build_world() -> void:
 		WorldArt.label(self, WorldDefs.POI_TEXT[p["kind"]]["title"], pp + Vector3(0, 3.4, 0), 64, Color(1.0, 0.95, 0.8))
 		_poi_marks[p["id"]] = WorldArt.label(self, "!", pp + Vector3(0, 4.6, 0), 140, Color(1.0, 0.85, 0.2))
 	for h in WorldDefs.HIDEOUTS:
-		WorldArt.hideout(self, Vector3(h.x, 0, h.y))
+		var camp := WorldArt.hideout(self, Vector3(h.x, 0, h.y))
+		var cl := WorldArt.label(self, "Empty camp", Vector3(h.x, 2.6, h.y), 48, Color(0.85, 0.85, 0.8, 0.8))
+		_camp_nodes.append({"pos": h, "node": camp, "label": cl})
 	# forests (avoid settlements and roads loosely)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
@@ -216,6 +218,9 @@ func _settlement_at(pos: Vector2) -> String:
 func _step_bandits(delta: float) -> void:
 	var ppos := GameState.party_pos
 	var player_safe := inside_settlement != "" or GameState.encounter_grace > 0.0
+	# a fresh start is safe: gangs leave you alone until you've hired help
+	if GameState.stats["battles_won"] == 0 and GameState.roster.count() <= Balance.START_PEASANTS:
+		player_safe = true
 	for b in GameState.bandits:
 		var bpos: Vector2 = b["pos"]
 		var dest: Vector2
@@ -254,7 +259,7 @@ func _step_lords(delta: float) -> void:
 			continue
 		var lpos: Vector2 = l["pos"]
 		var dest: Vector2 = l["dest"]
-		var speed := 3.0
+		var speed := 4.5
 		l["chasing"] = false
 		var tgt: String = l.get("target", "")
 		if tgt != "":
@@ -267,7 +272,7 @@ func _step_lords(delta: float) -> void:
 					hud.toast("%s is besieging %s! Beat them within 2 days or keep a strong garrison." % [l["name"], WorldDefs.get_settlement(tgt)["name"]], 5.0)
 		elif GameState.at_war(l["faction"]) and not player_safe and lpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
 			dest = ppos
-			speed = 6.0
+			speed = 9.0
 			l["chasing"] = true
 		elif lpos.distance_to(dest) < 1.0:
 			var own: Array = []
@@ -331,7 +336,20 @@ func _sync_lords() -> void:
 		lbl.text = "%s%s\n%s (%d)" % ["At war! " if GameState.at_war(l["faction"]) else "", l["name"], FactionDefs.short_name(l["faction"]), l["size"]]
 
 
+var _camp_nodes: Array = []
+
+
 func _sync_bandits() -> void:
+	# camps with nobody home look cleared (dim, labelled) until a gang moves back in
+	for c in _camp_nodes:
+		var home := false
+		for b in GameState.bandits:
+			if b["home"].distance_to(c["pos"]) < 6.0:
+				home = true
+				break
+		c["label"].visible = not home
+		c["node"].scale = Vector3.ONE if home else Vector3.ONE * 0.75
+	var scouted := GameState.day < GameState.scouted_until
 	var seen := {}
 	for b in GameState.bandits:
 		seen[b["id"]] = true
@@ -359,6 +377,9 @@ func _sync_bandits() -> void:
 			lbl.text = "%s %s\nBoss gang (%d)" % [bd["name"], "★".repeat(bd["stars"]), b["size"]]
 		else:
 			lbl.text = ("! " if b.get("chasing", false) else "") + "Bandits (%d)" % b["size"]
+		# a watchtower climb marks every gang clearly for a few days
+		lbl.font_size = (110 if scouted else 60) if bd.is_empty() else (110 if scouted else 72)
+		lbl.no_depth_test = scouted
 	for id in bandit_nodes.keys():
 		if not seen.has(id):
 			bandit_nodes[id].queue_free()
@@ -372,7 +393,7 @@ func set_zoom(z: float) -> void:
 func _update_camera(delta: float) -> void:
 	var focus := party_node.position
 	var target_pos := focus + Vector3(0, 26.0, 19.0) * zoom
-	cam.position = cam.position.lerp(target_pos, minf(1.0, delta * 6.0)) if delta < 1.0 else target_pos
+	cam.position = cam.position.lerp(target_pos, minf(1.0, delta * 12.0)) if delta < 1.0 else target_pos
 	cam.look_at(cam.position - Vector3(0, 26.0, 19.0), Vector3.UP)
 
 
@@ -389,3 +410,29 @@ func _on_state_changed() -> void:
 	if party_label:
 		# One hero model + a troop-count badge, however big the army gets (cheap on phones).
 		party_label.text = "You + %d troops" % GameState.roster.count()
+
+
+var _tap_marker: MeshInstance3D
+
+## Ground ring where a tap sends the hero; fades out by itself.
+func show_tap_marker(p: Vector3) -> void:
+	if _tap_marker == null:
+		_tap_marker = MeshInstance3D.new()
+		var m := TorusMesh.new()
+		m.inner_radius = 0.55
+		m.outer_radius = 0.8
+		m.rings = 12
+		m.ring_segments = 6
+		_tap_marker.mesh = m
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1, 0.95, 0.5, 0.9)
+		_tap_marker.material_override = mat
+		add_child(_tap_marker)
+	_tap_marker.position = Vector3(p.x, 0.12, p.z)
+	_tap_marker.scale = Vector3.ONE * 1.4
+	_tap_marker.visible = true
+	var tw := _tap_marker.create_tween()
+	tw.tween_property(_tap_marker, "scale", Vector3.ONE * 0.6, 0.5)
+	tw.tween_callback(func(): _tap_marker.visible = false)

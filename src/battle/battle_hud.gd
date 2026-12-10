@@ -143,7 +143,7 @@ func refresh_orders() -> void:
 func refresh_mode() -> void:
 	# fast-forward: always in the sandbox, and in Watch mode
 	if _speed_btn:
-		_speed_btn.visible = battle.cfg.get("skirmish", false) or battle.mode == "spectator"
+		_speed_btn.visible = true   # playtest: easy fights should be skippable at x2/x4
 		if not _speed_btn.visible and battle.time_scale != 1:
 			battle.time_scale = 1
 			_speed_btn.text = "Speed x1 ›"

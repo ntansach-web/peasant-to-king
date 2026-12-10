@@ -12,6 +12,7 @@ const TEST_SAVE := "user://test_save.json"
 func _ready() -> void:
 	await get_tree().process_frame
 	var tests := [
+		"test_v012_playtest",
 		"test_roster_upgrade_rules", "test_roster_serialization", "test_recruit_costs_gold",
 		"test_upgrade_costs_gold", "test_time_refills_and_spawns", "test_save_load_roundtrip",
 		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
@@ -109,8 +110,8 @@ func test_roster_upgrade_rules() -> void:
 	var r := Roster.new()
 	var s: Dictionary = r.add("peasant", 1)[0]
 	check(not r.upgrade(s["id"], "swordsman"), "cannot upgrade without EXP")
-	r.add_xp(s["id"], 25)
-	check(r.is_ready_to_upgrade(s), "ready at 25 EXP")
+	r.add_xp(s["id"], 30)
+	check(r.is_ready_to_upgrade(s), "ready at 30 EXP")
 	check(not r.upgrade(s["id"], "bandit"), "invalid upgrade target refused")
 	check(r.upgrade(s["id"], "archer"), "upgrade to archer works")
 	check(r.get_soldier(s["id"])["type"] == "archer", "type changed")
@@ -148,12 +149,12 @@ func test_recruit_costs_gold() -> void:
 
 func test_upgrade_costs_gold() -> void:
 	var s: Dictionary = GameState.roster.soldiers[0]
-	s["xp"] = 25
+	s["xp"] = 30
 	GameState.gold = 10
 	check(not GameState.upgrade_soldier(s["id"], "swordsman"), "not enough gold refuses upgrade")
 	GameState.gold = 50
 	check(GameState.upgrade_soldier(s["id"], "swordsman"), "upgrade with gold works")
-	check(GameState.gold == 35, "upgrade cost 15 gold")
+	check(GameState.gold == 25, "upgrade cost 25 gold")
 
 
 func test_time_refills_and_spawns() -> void:
@@ -455,7 +456,8 @@ func test_playtest_fixes() -> void:
 	for t in Balance.bandit_composition(40, r):
 		kinds[t] = true
 	check(kinds.has("bandit_archer") and kinds.has("bandit_brute") and kinds.has("bandit_scout") and kinds.has("bandit_chief"), "big gangs mix archers, brutes, scouts and a boss")
-	check(TroopDefs.get_def("peasant")["upgrade_xp"] <= Balance.XP_PER_BATTLE + Balance.XP_PER_KILL, "a peasant who lands a kill can upgrade after one fight")
+	var px: int = TroopDefs.get_def("peasant")["upgrade_xp"]
+	check(px > Balance.XP_PER_BATTLE + 3 + Balance.XP_PER_KILL and px <= 2 * (Balance.XP_PER_BATTLE + 3), "playtest pacing: a peasant needs two small fights for tier 2, not one")
 	var b := Battle.new()
 	b.outcome = "victory"
 	b.enemy_total = 6
@@ -879,7 +881,7 @@ func test_troop_tree() -> void:
 	GameState.new_game()
 	GameState.gold = 1000
 	var s: Dictionary = GameState.roster.add("peasant", 1)[0]
-	s["xp"] = 20
+	s["xp"] = 30
 	check(GameState.upgrade_soldier(s["id"], "spearman"), "peasant can become a spearman")
 	s["xp"] = 60
 	check(GameState.upgrade_soldier(s["id"], "pikeman") and s["type"] == "pikeman", "spearman becomes a pikeman (tier 3)")
@@ -970,6 +972,7 @@ func test_map_bandit_chase_and_encounter() -> void:
 	await get_tree().process_frame
 	m.set_process(false)
 	GameState.encounter_grace = 0.0
+	GameState.stats["battles_won"] = 1   # fresh starts are protected; this tests a seasoned party
 	GameState.party_pos = Vector2(20, 30)
 	m.inside_settlement = ""
 	var b: Dictionary = GameState.bandits[0]
@@ -1039,3 +1042,23 @@ func test_full_loop_scene_switching() -> void:
 	_cleanup_modals()
 	main.queue_free()
 	await get_tree().process_frame
+
+
+func test_v012_playtest() -> void:
+	GameState.new_game()
+	for b in GameState.bandits:
+		check(b["pos"].distance_to(WorldDefs.START_POS) >= 12.0 or b["size"] <= 3, "no big gang waits at the start")
+	check(not Tutorial.objective().is_empty() and Tutorial.objective()["text"] != "", "there is always a next goal")
+	GameState.play_time = 31 * 60.0
+	GameState.advance_time(0.01)
+	var boss := GameState.boss_on_map()
+	check(not boss.is_empty() and Tutorial.objective()["target"] == boss["pos"], "the goal points at the boss once he appears")
+	GameState.bandits.clear()
+	GameState.spawn_bandit_party()
+	var near_camp := false
+	for h in WorldDefs.HIDEOUTS:
+		if GameState.bandits[0]["home"] == h:
+			near_camp = true
+	check(near_camp, "new gangs move into empty camps first")
+	GameState.use_poi("tower")
+	check(GameState.scouted_until > GameState.day, "the watchtower marks gangs for a while")

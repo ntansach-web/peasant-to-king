@@ -34,6 +34,7 @@ var lords: Array = []                             # roaming lords (FactionDefs.L
 var war := {}                                     # faction id -> true while at war with the player
 var faction_wars: Array = []                      # ["moonthorn", "oakmere"] pairs (sorted) of kingdoms at war
 var merc := {"faction": "", "until": 0.0, "wars": []}   # mercenary contract; wars it started end with it
+var scouted_until := 0.0                          # day until a watchtower climb keeps gangs marked
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
 var tutorial_step := 99                           # guided first 10 minutes (Tutorial.STEPS); 99 = done
@@ -52,7 +53,7 @@ var open_party_on_map := false
 func _ready() -> void:
 	rng.randomize()
 	var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
-	fast_graphics = phone
+	fast_graphics = phone or OS.has_feature("web")   # first run on the web: Fast; players can switch to Pretty
 	# Start careful: browsers on weak PCs may even fall back to software
 	# rendering. Auto grows after battles that run smoothly.
 	auto_cap = 25 if phone else (30 if OS.has_feature("web") else 60)
@@ -349,7 +350,17 @@ func _on_new_day() -> void:
 
 func spawn_bandit_party() -> Dictionary:
 	var home: Vector2 = WorldDefs.HIDEOUTS[rng.randi() % WorldDefs.HIDEOUTS.size()]
-	if rng.randf() < 0.5:
+	var empty: Array = []
+	for h in WorldDefs.HIDEOUTS:
+		var taken := false
+		for b in bandits:
+			if b["home"].distance_to(h) < 6.0:
+				taken = true
+		if not taken:
+			empty.append(h)
+	if not empty.is_empty():
+		home = empty[rng.randi() % empty.size()]   # no camp sits empty for long
+	elif rng.randf() < 0.6:
 		# roadside gangs: somewhere out in the open, away from towns
 		for tries in 8:
 			var p := Vector2(rng.randf_range(-WorldDefs.MAP_HALF.x + 8, WorldDefs.MAP_HALF.x - 8), rng.randf_range(-WorldDefs.MAP_HALF.y + 8, WorldDefs.MAP_HALF.y - 8))
@@ -361,6 +372,9 @@ func spawn_bandit_party() -> Dictionary:
 				home = p
 				break
 	var pos := home + Vector2(rng.randf_range(-4, 4), rng.randf_range(-4, 4))
+	if pos.distance_to(WorldDefs.START_POS) < 16.0 and day < 2.0:
+		pos = WorldDefs.HIDEOUTS[0]
+		home = pos
 	var b := {"id": next_bandit_id, "pos": pos, "home": home, "wander": pos,
 		"size": Balance.bandit_party_size(day, rng)}
 	next_bandit_id += 1
@@ -706,7 +720,8 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			summary["lost"].append("%s the %s" % [s["name"], TroopDefs.display_name(s["type"])])
 			roster.remove(int(id))
 	var kills: Dictionary = res.get("kills", {})
-	var xp_base := Balance.XP_PER_BATTLE if won else Balance.XP_PER_BATTLE / 2
+	# bigger fights teach more: +1 EXP per enemy (capped), so later tiers keep pace
+	var xp_base := (Balance.XP_PER_BATTLE + mini(int(res.get("enemy_total", 0)), 40)) if won else Balance.XP_PER_BATTLE / 2
 	summary["xp_each"] = xp_base
 	for id in res.get("deployed", []):
 		var s := roster.get_soldier(int(id))
@@ -1083,10 +1098,15 @@ func use_poi(id: String) -> String:
 			var first := not pois_used.has(id)
 			if first:
 				add_hero_xp(20)
-			var sizes: Array = []
+			scouted_until = day + 3.0
+			var spots: Array = []
 			for b in bandits:
-				sizes.append(str(b["size"]))
-			msg = ("You gain 20 EXP for the climb. " if first else "") + "You spot %d bandit gangs (sizes %s)." % [bandits.size(), ", ".join(sizes)]
+				var near: Dictionary = WorldDefs.nearest_town(b["pos"])
+				var where := "near %s" % near["name"]
+				var bd := WorldDefs.get_boss(b.get("boss", ""))
+				spots.append(("%s (%d) %s" % [bd["name"], b["size"], where]) if not bd.is_empty() else ("%d %s" % [b["size"], where]))
+			spots.sort()
+			msg = ("You gain 20 EXP for the climb. " if first else "") + "You spot %d bandit gangs, marked on your map for 3 days:\n%s" % [bandits.size(), ", ".join(spots)]
 		"traveller":
 			roster.add("peasant", 1, rng)
 			msg = "\"Thank you! Let me join your band.\" A new peasant joins you."

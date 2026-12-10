@@ -98,3 +98,39 @@ static func advance() -> bool:
 	if GameState.tutorial_step >= STEPS.size():
 		GameState.tutorial_step = DONE
 	return GameState.tutorial_step != before
+
+
+## After the tips: one clear next goal with a map target (or null).
+static func objective() -> Dictionary:
+	var boss := GameState.boss_on_map()
+	if not boss.is_empty():
+		var bd := WorldDefs.get_boss(boss["boss"])
+		var town: Dictionary = WorldDefs.nearest_town(boss["pos"])
+		return {"text": "Defeat %s! Their camp (%d bandits) is near %s." % [bd["name"], boss["size"], town["name"]], "target": boss["pos"]}
+	var ready := GameState.roster.ready_to_upgrade_count()
+	if ready > 0:
+		return {"text": "%d soldier%s can be upgraded. Open Army." % [ready, "" if ready == 1 else "s"], "target": null}
+	if GameState.skill_points() > 0:
+		return {"text": "You have a skill point! Open Hero, then Skills.", "target": null}
+	var best = null
+	var best_d := INF
+	var best_size := 0
+	var strength := GameState.roster.count()
+	for b in GameState.bandits:
+		if b.get("boss", "") != "":
+			continue
+		var d: float = b["pos"].distance_to(GameState.party_pos) + maxf(0.0, b["size"] - strength) * 6.0
+		if d < best_d:
+			best_d = d
+			best = b["pos"]
+			best_size = b["size"]
+	var nb := GameState.next_boss()
+	var boss_txt := ""
+	if not nb.is_empty():
+		boss_txt = " %s shows up in ~%d min." % [nb["name"], maxi(1, GameState.boss_minutes_left())]
+	if GameState.party_room() > 0 and GameState.gold >= 30 and strength < 8:
+		var t: Dictionary = WorldDefs.nearest_town(GameState.party_pos)
+		return {"text": "Hire more soldiers in %s.%s" % [t["name"], boss_txt], "target": t["pos"]}
+	if best != null:
+		return {"text": "Beat a bandit gang (%d) for EXP and loot.%s" % [best_size, boss_txt], "target": best}
+	return {"text": "Explore! Chests, shrines and towers hide around the map.%s" % boss_txt, "target": null}

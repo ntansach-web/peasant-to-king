@@ -4,7 +4,12 @@ extends Control
 ## place the stick; drag to steer. Works with mouse on desktop via
 ## emulate_touch_from_mouse. Read `output` (Vector2, length <= 1).
 
+signal tapped(pos: Vector2)   ## a quick tap (not a drag) inside the stick area
+
 var output := Vector2.ZERO
+var _down_ms := 0
+var _down_pos := Vector2.ZERO
+var _moved := 0.0
 var radius := 90.0
 var _touch_index := -1
 var _base := Vector2.ZERO
@@ -24,16 +29,23 @@ func _input(event: InputEvent) -> void:
 				return
 			if get_global_rect().has_point(event.position):
 				_touch_index = event.index
+				_down_ms = Time.get_ticks_msec()
+				_down_pos = event.position
+				_moved = 0.0
 				_base = event.position - global_position
 				_knob = _base
 				output = Vector2.ZERO
 				get_viewport().set_input_as_handled()
 				queue_redraw()
 		elif not event.pressed and event.index == _touch_index:
+			var quick := Time.get_ticks_msec() - _down_ms < 300 and _moved < 18.0
 			release()
+			if quick:
+				tapped.emit(event.position)
 	elif event is InputEventScreenDrag and event.index == _touch_index:
 		var p: Vector2 = event.position - global_position
 		var d := p - _base
+		_moved = maxf(_moved, event.position.distance_to(_down_pos))
 		if d.length() > radius:
 			d = d.normalized() * radius
 		_knob = _base + d

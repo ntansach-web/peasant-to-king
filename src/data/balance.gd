@@ -6,9 +6,9 @@ const START_PEASANTS := 3
 
 # Campaign map
 const DAY_SECONDS := 24.0            # real seconds per in-game day on the map
-const PLAYER_MAP_SPEED := 9.0
-const BANDIT_WANDER_SPEED := 2.5   # slow, so players can catch them
-const BANDIT_CHASE_SPEED := 7.0
+const PLAYER_MAP_SPEED := 15.0
+const BANDIT_WANDER_SPEED := 3.5   # slow, so players can catch them
+const BANDIT_CHASE_SPEED := 10.0
 const BANDIT_SIGHT := 15.0
 const ENCOUNTER_RADIUS := 3.2
 const SETTLEMENT_RADIUS := 4.5
@@ -23,7 +23,7 @@ const BATTLE_SIZES := [0, 10, 20, 40, 80, 150]   # 0 = Auto (adapts to your phon
 const AUTO_MIN := 20
 const AUTO_MAX := 200
 const SKIRMISH_SIZES := [25, 50, 100, 150, 200]
-const XP_PER_BATTLE := 15
+const XP_PER_BATTLE := 12           # + 1 per enemy in the fight (bigger fights teach more)
 const XP_PER_KILL := 6
 const GOLD_PER_BANDIT := 8
 const WOUNDED_SURVIVE_CHANCE_WIN := 0.4
