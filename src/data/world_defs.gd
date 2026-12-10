@@ -6,22 +6,22 @@ const START_POS := Vector2(-36, 24)
 
 const SETTLEMENTS := [
 	{"id": "brindleford", "name": "Brindleford", "kind": "town", "pos": Vector2(-42, 18),
-		"recruit_type": "peasant", "recruit_cost": 10, "max_recruits": 8,
+		"recruit_type": "peasant", "recruit_cost": 10, "max_recruits": 8, "owner": "oakmere",
 		"blurb": "A cosy river town famous for honey cakes and loud geese."},
 	{"id": "oakhaven", "name": "Oakhaven", "kind": "town", "pos": Vector2(6, -32),
-		"recruit_type": "peasant", "recruit_cost": 10, "max_recruits": 8,
+		"recruit_type": "peasant", "recruit_cost": 10, "max_recruits": 8, "owner": "moonthorn",
 		"blurb": "Woodcutters and carpenters live under the great old oaks."},
 	{"id": "marrowgate", "name": "Marrowgate", "kind": "town", "pos": Vector2(46, 20),
-		"recruit_type": "peasant", "recruit_cost": 12, "max_recruits": 10,
+		"recruit_type": "peasant", "recruit_cost": 12, "max_recruits": 10, "owner": "sunwhistle",
 		"blurb": "A busy market town at the crossroads. Everyone is selling something."},
 	{"id": "thornwall", "name": "Castle Thornwall", "kind": "castle", "pos": Vector2(4, 8),
-		"recruit_type": "swordsman", "recruit_cost": 45, "max_recruits": 2,
+		"recruit_type": "swordsman", "recruit_cost": 45, "max_recruits": 2, "owner": "oakmere",
 		"blurb": "The stern stone seat of old Lord Aldwin. Sieges and lordship will come in a later update."},
 	{"id": "pebblebrook", "name": "Pebblebrook", "kind": "village", "pos": Vector2(-20, -12),
-		"recruit_type": "peasant", "recruit_cost": 6, "max_recruits": 4,
+		"recruit_type": "peasant", "recruit_cost": 6, "max_recruits": 4, "owner": "frostboulder",
 		"blurb": "A sleepy farming village. The farmers here are tough and cheap to hire."},
 	{"id": "mossyhollow", "name": "Mossy Hollow", "kind": "village", "pos": Vector2(28, -4),
-		"recruit_type": "peasant", "recruit_cost": 6, "max_recruits": 4,
+		"recruit_type": "peasant", "recruit_cost": 6, "max_recruits": 4, "owner": "moonthorn",
 		"blurb": "Mushroom farmers in a damp green dell."},
 ]
 

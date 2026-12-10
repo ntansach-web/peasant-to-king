@@ -52,6 +52,30 @@ static func bandit_party_size(day: float, rng: RandomNumberGenerator) -> int:
 	return clampi(int(round(base * rng.randf_range(0.8, 1.25))), 3, 80)
 
 
+## Lords lead armies that grow over time (bigger than bandit gangs).
+static func lord_size(day: float, rng: RandomNumberGenerator) -> int:
+	return clampi(int(round((12.0 + day * 0.35) * rng.randf_range(0.85, 1.15))), 10, 90)
+
+
+## A lord's army: their nation's troops, more veterans as the days pass.
+static func lord_composition(size: int, day: float, rng: RandomNumberGenerator) -> Array:
+	var vet := clampf(day / 120.0, 0.05, 0.4)     # share of tier 3
+	var troops: Array = []
+	for i in size:
+		var r := rng.randf()
+		var t := "peasant"
+		if r < vet:
+			t = ["royal_guard", "berserker", "longbowman", "pikeman"][rng.randi() % 4]
+		elif r < vet + 0.22:
+			t = "swordsman"
+		elif r < vet + 0.4:
+			t = "archer"
+		elif r < vet + 0.55:
+			t = "spearman"
+		troops.append(t)
+	return troops
+
+
 ## How many soldiers the hero can lead: grows with level and with every boss
 ## beaten (fame). Phase 2 adds more (castles, lords).
 static func party_limit(level: int, bosses_beaten: int) -> int:

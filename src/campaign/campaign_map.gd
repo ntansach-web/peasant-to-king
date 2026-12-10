@@ -7,6 +7,7 @@ extends Node3D
 var party_node: Node3D
 var party_label: Label3D
 var bandit_nodes := {}     # id -> Node3D
+var lord_nodes := {}       # lord id -> Node3D
 var cam: Camera3D
 var hud: MapHUD
 var zoom := 0.8
@@ -151,6 +152,8 @@ func step(delta: float, move: Vector2) -> void:
 	GameState.advance_time(delta / Balance.DAY_SECONDS * (1.0 if moving else 0.5))
 	_step_bandits(delta)
 	_sync_bandits()
+	_step_lords(delta)
+	_sync_lords()
 	# points of interest
 	var poi := _poi_at(pos)
 	if poi != inside_poi:
@@ -171,6 +174,14 @@ func step(delta: float, move: Vector2) -> void:
 			hud.open_settlement(here)
 	# encounters
 	if GameState.encounter_grace <= 0.0 and inside_settlement == "":
+		for l in GameState.lords:
+			# peaceful lords only talk if you walk up to them
+			if GameState.lord_active(l) and l["pos"].distance_to(pos) < Balance.ENCOUNTER_RADIUS and (moving or GameState.at_war(l["faction"])):
+				if hud:
+					hud.open_lord(l["id"])
+				else:
+					GameState.start_lord_battle(l["id"])
+				return
 		for b in GameState.bandits:
 			if b["pos"].distance_to(pos) < Balance.ENCOUNTER_RADIUS:
 				if hud:
@@ -231,6 +242,70 @@ func _step_bandits(delta: float) -> void:
 			if away.length() < Balance.SETTLEMENT_RADIUS + 2.0:
 				bpos = s["pos"] + away.normalized() * (Balance.SETTLEMENT_RADIUS + 2.0)
 		b["pos"] = bpos
+
+
+## Lords travel between their kingdom's places; at war they hunt you, and
+## they clear out small bandit gangs they run into.
+func _step_lords(delta: float) -> void:
+	var ppos := GameState.party_pos
+	var player_safe := inside_settlement != "" or GameState.encounter_grace > 0.0
+	for l in GameState.lords:
+		if not GameState.lord_active(l):
+			continue
+		var lpos: Vector2 = l["pos"]
+		var dest: Vector2 = l["dest"]
+		var speed := 3.0
+		l["chasing"] = false
+		if GameState.at_war(l["faction"]) and not player_safe and lpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
+			dest = ppos
+			speed = 6.0
+			l["chasing"] = true
+		elif lpos.distance_to(dest) < 1.0:
+			var own: Array = []
+			for s in WorldDefs.SETTLEMENTS:
+				if s.get("owner", "") == l["faction"]:
+					own.append(s["pos"])
+			var base: Vector2 = own[GameState.rng.randi() % own.size()] if not own.is_empty() else lpos
+			l["dest"] = base + Vector2(GameState.rng.randf_range(-14, 14), GameState.rng.randf_range(-10, 10))
+			var half := WorldDefs.MAP_HALF - Vector2(4, 4)
+			l["dest"] = Vector2(clampf(l["dest"].x, -half.x, half.x), clampf(l["dest"].y, -half.y, half.y))
+			dest = l["dest"]
+		var to := dest - lpos
+		if to.length() > 0.01:
+			lpos += to.normalized() * minf(speed * delta, to.length())
+		l["pos"] = lpos
+		for b in GameState.bandits.duplicate():
+			if b.get("boss", "") == "" and int(b["size"]) < int(l["size"]) and b["pos"].distance_to(lpos) < 2.5:
+				GameState.remove_bandit(b["id"])
+				l["size"] = maxi(6, int(l["size"]) - 1)
+				if hud and lpos.distance_to(ppos) < 30.0:
+					hud.toast("%s routs a bandit gang!" % l["name"], 2.5)
+
+
+func _sync_lords() -> void:
+	for l in GameState.lords:
+		var n: Node3D = lord_nodes.get(l["id"])
+		if n == null:
+			n = Node3D.new()
+			var col := FactionDefs.color(l["faction"])
+			var m := ChibiFactory.build("swordsman", 1, false, 1, {}, l["faction"])
+			m.scale = Vector3.ONE * 1.7
+			n.add_child(m)
+			Palette.part(n, Palette.cyl(0.05, 0.05, 3.0), Palette.WOOD, Vector3(0.8, 1.5, 0.3))
+			Palette.part(n, Palette.box(Vector3(0.9, 0.62, 0.05)), col, Vector3(1.3, 2.65, 0.3))
+			Palette.part(n, Palette.box(Vector3(0.3, 0.3, 0.06)), FactionDefs.get_faction(l["faction"])["colors"][1], Vector3(1.3, 2.65, 0.29))
+			var lb := WorldArt.label(n, "", Vector3(0, 4.0, 0), 56, col.lightened(0.45))
+			lb.name = "Label"
+			add_child(n)
+			lord_nodes[l["id"]] = n
+		n.visible = GameState.lord_active(l)
+		var target := Vector3(l["pos"].x, 0, l["pos"].y)
+		var dir := target - n.position
+		if dir.length() > 0.01:
+			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.z), 0.2)
+		n.position = target
+		var lbl: Label3D = n.get_node("Label")
+		lbl.text = "%s%s\n%s (%d)" % ["At war! " if GameState.at_war(l["faction"]) else "", l["name"], FactionDefs.short_name(l["faction"]), l["size"]]
 
 
 func _sync_bandits() -> void:

@@ -53,9 +53,15 @@ static func hero_stage(level: int) -> String:
 
 
 ## `gear` (hero only): slot -> item id from ItemDefs; equipped items change the look.
-static func build(type: String, team: int, show_ring := true, hero_level := 1, gear := {}) -> Node3D:
+static func build(type: String, team: int, show_ring := true, hero_level := 1, gear := {}, faction := "") -> Node3D:
 	var look := hero_stage(hero_level) if type == "hero" else type
 	var o: Dictionary = OUTFITS.get(look, OUTFITS["peasant"])
+	if faction != "":
+		# a kingdom's colours and gear over the same troop type (look only)
+		o = o.duplicate()
+		var fl := FactionDefs.outfit(faction, type)
+		for k in fl:
+			o[k] = fl[k]
 	if type == "hero" and not gear.is_empty():
 		o = o.duplicate()
 		for slot in gear:
@@ -422,12 +428,12 @@ static var _crowd_mat: StandardMaterial3D
 
 ## Merges a chibi into two vertex-coloured meshes, [body, arm], so a whole
 ## army of one troop type draws in two batched draw calls.
-static func crowd_meshes(type: String, team: int) -> Array:
-	var key := "%s|%d" % [type, team]
+static func crowd_meshes(type: String, team: int, faction := "") -> Array:
+	var key := "%s|%d|%s" % [type, team, faction]
 	if _crowd_cache.has(key):
 		return _crowd_cache[key]
 	Palette.low = true
-	var model := build(type, team)
+	var model := build(type, team, true, 1, {}, faction)
 	Palette.low = false
 	var body: Node3D = model.get_node("Body")
 	var arm: Node3D = body.get_node("Arm")

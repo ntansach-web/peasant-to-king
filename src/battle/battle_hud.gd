@@ -188,7 +188,7 @@ func _process(delta: float) -> void:
 	if battle.hero:
 		_hp_bar.max_value = battle.hero.max_hp
 		_hp_bar.value = maxf(battle.hero.hp, 0.0)
-	_status.text = "%s   vs   Bandits %d" % [battle.army_label(), battle.team_count(1)]
+	_status.text = "%s   vs   %s %d" % [battle.army_label(), battle.enemy_name(), battle.team_count(1)]
 
 
 func _show_skirmish_result(res: Dictionary) -> void:
@@ -197,7 +197,7 @@ func _show_skirmish_result(res: Dictionary) -> void:
 	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You left the field"}[res["outcome"]]
 	var m := UITheme.modal(_root, title, 760)
 	var vb: VBoxContainer = m[1]
-	vb.add_child(UITheme.label("Bandits defeated: %d of %d   Time: %ds   Smoothness: %d fps" % [res.get("enemy_beaten", res["enemy_killed"]), res["enemy_total"], int(res["duration"]), int(battle.average_fps())], 22))
+	vb.add_child(UITheme.label(battle.enemy_name() + " defeated: %d of %d   Time: %ds   Smoothness: %d fps" % [res.get("enemy_beaten", res["enemy_killed"]), res["enemy_total"], int(res["duration"]), int(battle.average_fps())], 22))
 	vb.add_child(UITheme.label("Sandbox battles don't change your saved game.", 20, Color(0.45, 0.35, 0.3)))
 	var row := HBoxContainer.new()
 	vb.add_child(row)

@@ -14,6 +14,45 @@ func _ready() -> void:
 	main = load("res://src/main.gd").new()
 	add_child(main)
 	await _wait(30)
+	if "lords" in args:
+		GameState.new_game()
+		GameState.tutorial_step = Tutorial.DONE
+		GameState.fast_graphics = false
+		GameState.scene_requested.emit("map")
+		await _wait(20)
+		var map: CampaignMap = main.current
+		map.paused = true
+		map.set_process(false)
+		var x := -9.0
+		for l in GameState.lords:
+			l["pos"] = Vector2(x, 22)
+			x += 4.0
+		map._sync_lords()
+		for id in map.lord_nodes:
+			map.lord_nodes[id].rotation.y = PI
+		map.party_node.visible = false
+		map.cam.position = Vector3(1, 8, 40)
+		map.cam.look_at(Vector3(1, 2, 22))
+		await _wait(5)
+		await _shot("l1_lords")
+		map.paused = false
+		map.set_process(true)
+		map.hud.open_lord("l_gloom")
+		await _wait(10)
+		await _shot("l2_lord_popup")
+		for n in get_tree().get_nodes_in_group("modal"):
+			n.queue_free()
+		GameState.roster.add("swordsman", 10)
+		GameState.roster.add("archer", 6)
+		GameState.hero["level"] = 6
+		GameState.start_lord_battle("l_gloom")
+		await _wait(30)
+		var b: Battle = main.current
+		b.autopilot = true
+		await _wait(160)
+		await _shot("l3_lord_battle")
+		get_tree().quit()
+		return
 	if "tutorial" in args:
 		await _tutorial_shots()
 		get_tree().quit()

@@ -304,6 +304,32 @@ func open_encounter(bandit_id: int) -> void:
 	row.add_child(bribe)
 
 
+func open_lord(lord_id: String) -> void:
+	var l := GameState.get_lord(lord_id)
+	if l.is_empty():
+		return
+	var fac := FactionDefs.get_faction(l["faction"])
+	var warring := GameState.at_war(l["faction"])
+	var m := UITheme.modal(_root, l["name"], 820)
+	var root: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	vb.add_child(UITheme.label("A lord of the %s, ruled by %s, leading %d soldiers." % [fac["name"], fac["ruler"], l["size"]], 22))
+	if warring:
+		vb.add_child(UITheme.label("\"You again! For %s!\" They charge!" % fac["ruler"], 24, Color(0.6, 0.15, 0.1)))
+	else:
+		vb.add_child(UITheme.label("\"Good day, traveller. Mind the bandits.\"  Attacking a lord means war with the whole kingdom: their lords will hunt you and their towns won't hire you out.", 21))
+	var row := HBoxContainer.new()
+	vb.add_child(row)
+	row.add_child(UITheme.button("Fight!" if warring else "Attack (war!)", func():
+		root.queue_free()
+		GameState.start_lord_battle(lord_id), UITheme.RED, Vector2(260, 72)))
+	row.add_child(UITheme.button("Leave" if not warring else "Run away", func():
+		var away: Vector2 = (GameState.party_pos - l["pos"]).normalized()
+		GameState.party_pos += (away if away != Vector2.ZERO else Vector2.DOWN) * 6.0
+		GameState.encounter_grace = Balance.ENCOUNTER_GRACE + (0.0 if warring else 4.0)
+		root.queue_free(), Color(0.45, 0.4, 0.38), Vector2(260, 72)))
+
+
 func _open_boss_encounter(b: Dictionary) -> void:
 	var bd := WorldDefs.get_boss(b["boss"])
 	var m := UITheme.modal(_root, "%s  %s" % [bd["name"], WorldDefs.stars(bd["stars"])], 820)

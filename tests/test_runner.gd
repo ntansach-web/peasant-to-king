@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_lords_and_war", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -462,6 +462,48 @@ func test_playtest_fixes() -> void:
 	b.enemy_killed = 4
 	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
 	b.free()
+
+
+func test_lords_and_war() -> void:
+	check(GameState.lords.size() == FactionDefs.LORDS.size(), "lords roam the map from the start")
+	var l: Dictionary = GameState.get_lord("l_gloom")
+	check(not GameState.at_war("moonthorn"), "you start at peace with every kingdom")
+	GameState.start_lord_battle("l_gloom")
+	check(GameState.at_war("moonthorn"), "attacking a lord starts a war with their kingdom")
+	var c := GameState.make_battle_config()
+	check(c["enemy"].size() == l["size"] and c["enemy"][0]["faction"] == "moonthorn" and c.has("enemy_name"), "the lord's army is made of their nation's troops")
+	check(GameState.recruit("oakhaven", 1) == 0, "their towns won't let you recruit during the war")
+	# a real battle with faction-styled troops
+	c["no_hud"] = true
+	c["seed"] = 9
+	c["friendly"] = []
+	for i in 30:
+		c["friendly"].append({"type": "royal_guard", "soldier_id": -1})
+	var b := Battle.new()
+	b.configure(c)
+	b.manual_step = true
+	b.autopilot = true
+	add_child(b)
+	check(b.units.any(func(u): return u.team == 1 and u.faction == "moonthorn"), "enemy soldiers carry their kingdom's look")
+	run(b, 300)
+	var res := b.make_result()
+	await finish(b)
+	var g := GameState.gold
+	var sum := GameState.apply_battle_result(res)
+	check(res["outcome"] == "victory" and sum.get("lord", "") == l["name"] and GameState.gold > g + 60, "beating a lord pays well")
+	check(not GameState.lord_active(l), "a beaten lord goes home for a while")
+	GameState.advance_time(5.0)
+	check(GameState.lord_active(l), "and comes back a few days later")
+	GameState.gold = 1000
+	check(GameState.make_peace("moonthorn") and not GameState.at_war("moonthorn"), "you can buy peace")
+	GameState.war["sunwhistle"] = true
+	GameState.save_game(TEST_SAVE)
+	GameState.new_game()
+	GameState.load_game(TEST_SAVE)
+	check(GameState.at_war("sunwhistle") and GameState.lords.size() == FactionDefs.LORDS.size(), "wars and lords are saved")
+	for f in FactionDefs.FACTIONS:
+		var meshes := ChibiFactory.crowd_meshes("swordsman", 1, f)
+		check(meshes.size() == 2, "%s troops have their own look" % f)
 
 
 func test_tutorial() -> void:

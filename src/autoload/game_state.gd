@@ -29,6 +29,8 @@ var inventory: Array = []                         # hero gear item ids (ItemDefs
 var equipped := {"weapon": "", "armour": "", "shield": ""}
 var play_time := 0.0                              # seconds played (paces bosses, docs/VISION.md)
 var bosses_beaten: Array = []                     # boss ids, in order
+var lords: Array = []                             # roaming lords (FactionDefs.LORDS): {id, faction, name, home, pos, dest, size, down_until}
+var war := {}                                     # faction id -> true while at war with the player
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
 var tutorial_step := 99                           # guided first 10 minutes (Tutorial.STEPS); 99 = done
@@ -77,6 +79,13 @@ func new_game() -> void:
 	bosses_beaten = []
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
+	war = {}
+	lords = []
+	for ld in FactionDefs.LORDS:
+		var home: Vector2 = WorldDefs.get_settlement(ld["home"])["pos"]
+		var p := home + Vector2(rng.randf_range(-6, 6), rng.randf_range(4, 8))
+		lords.append({"id": ld["id"], "faction": ld["faction"], "name": ld["name"], "home": ld["home"],
+			"pos": p, "dest": p, "size": Balance.lord_size(day, rng), "down_until": 0.0})
 	encounter_grace = Balance.ENCOUNTER_GRACE
 	pending_battle = {}
 	game_started = true
@@ -164,7 +173,7 @@ func recruits_available(settlement_id: String) -> int:
 ## Recruits up to n troops. Returns how many were actually recruited.
 func recruit(settlement_id: String, n: int) -> int:
 	var s := WorldDefs.get_settlement(settlement_id)
-	if s.is_empty():
+	if s.is_empty() or at_war(s.get("owner", "")):
 		return 0
 	var cost: int = s["recruit_cost"]
 	var can := mini(mini(n, recruits_available(settlement_id)), party_room())
@@ -253,6 +262,13 @@ func _check_boss_spawn() -> void:
 
 
 func _on_new_day() -> void:
+	for l in lords:
+		# lords slowly refill their ranks; beaten lords come back after a few days
+		if float(l["down_until"]) > 0.0 and day >= float(l["down_until"]):
+			l["down_until"] = 0.0
+			l["pos"] = WorldDefs.get_settlement(l["home"])["pos"] + Vector2(0, 6)
+			l["dest"] = l["pos"]
+		l["size"] = mini(int(l["size"]) + 1, Balance.lord_size(day, rng) + 6)
 	for s in WorldDefs.SETTLEMENTS:
 		var st: Dictionary = settlements.get(s["id"], {"recruits": 0})
 		st["recruits"] = mini(st["recruits"] + 2, s["max_recruits"])
@@ -268,6 +284,50 @@ func spawn_bandit_party() -> Dictionary:
 	next_bandit_id += 1
 	bandits.append(b)
 	return b
+
+
+func get_lord(id: String) -> Dictionary:
+	for l in lords:
+		if l["id"] == id:
+			return l
+	return {}
+
+
+func lord_active(l: Dictionary) -> bool:
+	return float(l.get("down_until", 0.0)) <= 0.0
+
+
+func at_war(faction: String) -> bool:
+	return war.get(faction, false)
+
+
+func peace_cost(faction: String) -> int:
+	return 150 + 25 * int(hero["level"])
+
+
+func make_peace(faction: String) -> bool:
+	var c := peace_cost(faction)
+	if not at_war(faction) or gold < c:
+		return false
+	gold -= c
+	war.erase(faction)
+	changed.emit()
+	return true
+
+
+## Attacking a lord means war with their whole kingdom.
+func start_lord_battle(lord_id: String) -> void:
+	var l := get_lord(lord_id)
+	if l.is_empty():
+		return
+	war[l["faction"]] = true
+	var lrng := RandomNumberGenerator.new()
+	lrng.seed = hash(lord_id) + int(day * 10)
+	var enemy: Array = []
+	for t in Balance.lord_composition(int(l["size"]), day, lrng):
+		enemy.append({"type": t, "faction": l["faction"]})
+	pending_battle = {"lord_id": lord_id, "enemy_full": enemy, "enemy_name": "%s's army" % l["name"].split(" ")[-1]}
+	scene_requested.emit("battle")
 
 
 func get_bandit(id: int) -> Dictionary:
@@ -335,11 +395,16 @@ func make_battle_config() -> Dictionary:
 	var enemy: Array = []
 	for t in pending_battle.get("enemy", ["bandit", "bandit", "bandit"]):
 		enemy.append({"type": t, "soldier_id": -1})
-	return {
+	if pending_battle.has("enemy_full"):
+		enemy = pending_battle["enemy_full"].duplicate(true)
+	var extra := {}
+	if pending_battle.has("enemy_name"):
+		extra["enemy_name"] = pending_battle["enemy_name"]
+	return extra.merged({
 		"friendly": friendly, "enemy": enemy, "battle_size": effective_battle_size(),
 		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "armor": hero_armor(), "level": hero["level"], "gear": equipped.duplicate()},
 		"boss": pending_battle.get("boss", ""),
-	}
+	})
 
 
 ## Applies a finished battle's outcome. `res` comes from Battle.make_result().
@@ -388,6 +453,8 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 	summary["hero_kills"] = int(res.get("hero_kills", 0))
 	var hero_xp: int = int(res.get("hero_kills", 0)) * Balance.HERO_XP_PER_KILL
 	var bandit_id: int = pending_battle.get("bandit_id", -1)
+	var lord := get_lord(str(pending_battle.get("lord_id", "")))
+	summary["enemy_name"] = pending_battle.get("enemy_name", "Bandits")
 	if won and not captured.is_empty():
 		# beating bandits frees soldiers they captured earlier
 		for c in captured:
@@ -418,6 +485,12 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			summary["items"].append(["iron_sword", "plank_shield", "padded_tunic"][rng.randi() % 3])   # first win: a gift to try on
 		elif rng.randf() < Balance.GEAR_DROP_CHANCE + size * 0.01:
 			summary["items"].append(ItemDefs.roll_drop(rng, luck))
+		if not lord.is_empty():
+			# beating a lord: a big purse, and they limp home for a few days
+			g += 60 + int(res.get("enemy_beaten", 0)) * 6
+			lord["down_until"] = day + 4.0
+			lord["size"] = 8
+			summary["lord"] = lord["name"]
 		inventory.append_array(summary["items"])
 		gold += g
 		summary["gold"] = g
@@ -425,6 +498,8 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 		stats["battles_won"] += 1
 		stats["bandits_defeated"] += int(res.get("enemy_beaten", res.get("enemy_killed", 0)))
 	else:
+		if not lord.is_empty():
+			lord["size"] = maxi(4, int(lord["size"]) - int(res.get("enemy_killed", 0)))
 		var b := get_bandit(bandit_id)
 		if not b.is_empty():
 			b["size"] = int(b["size"]) - int(res.get("enemy_killed", 0))
@@ -491,7 +566,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "war": war.duplicate(), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -521,6 +596,23 @@ func from_data(d: Dictionary) -> void:
 		if ItemDefs.ITEMS.has(str(eq.get(slot, ""))):
 			equipped[slot] = str(eq[slot])
 	play_time = float(d.get("play_time", 0.0))
+	war = {}
+	var wd = d.get("war", {})
+	if wd is Dictionary:
+		for f in wd:
+			if FactionDefs.FACTIONS.has(str(f)) and wd[f]:
+				war[str(f)] = true
+	var saved := {}
+	for l in _list(d, "lords"):
+		if l is Dictionary and l.has("id"):
+			saved[str(l["id"])] = l
+	lords = []
+	for ld in FactionDefs.LORDS:
+		var home: Vector2 = WorldDefs.get_settlement(ld["home"])["pos"]
+		var sl: Dictionary = saved.get(ld["id"], {})
+		var p := _vec(sl.get("pos"), home + Vector2(0, 6))
+		lords.append({"id": ld["id"], "faction": ld["faction"], "name": ld["name"], "home": ld["home"],
+			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0))})
 	bosses_beaten = []
 	for bid in _list(d, "bosses_beaten"):
 		bosses_beaten.append(str(bid))
@@ -559,6 +651,13 @@ func from_data(d: Dictionary) -> void:
 	encounter_grace = Balance.ENCOUNTER_GRACE
 	game_started = true
 	changed.emit()
+
+
+func _lords_data() -> Array:
+	var a: Array = []
+	for l in lords:
+		a.append({"id": l["id"], "pos": [l["pos"].x, l["pos"].y], "dest": [l["dest"].x, l["dest"].y], "size": l["size"], "down_until": l["down_until"]})
+	return a
 
 
 ## Save-file helpers: tolerate missing or damaged fields from old versions.

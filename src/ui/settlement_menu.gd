@@ -18,7 +18,19 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	root.move_child(bg, 0)
 	var dim: ColorRect = root.get_child(1)
 	dim.color = Color(0, 0, 0, 0.15)
+	var owner: String = s.get("owner", "")
+	if owner != "":
+		var fac := FactionDefs.get_faction(owner)
+		vb.add_child(UITheme.label("%s of the %s (ruler: %s)" % [kind_name, fac["name"], fac["ruler"]], 20, FactionDefs.color(owner).darkened(0.2)))
 	vb.add_child(UITheme.label("%s. %s" % [kind_name, s["blurb"]], 22))
+	if GameState.at_war(owner):
+		var pr := HBoxContainer.new()
+		vb.add_child(pr)
+		pr.add_child(UITheme.label("You are at war with this kingdom. Nobody here will join you.", 22, Color(0.65, 0.15, 0.1)))
+		pr.add_child(UITheme.button("Make peace (%dg)" % GameState.peace_cost(owner), func():
+			if GameState.make_peace(owner):
+				Sfx.play("coin")
+				root.queue_free(), UITheme.ACCENT, Vector2(260, 60)))
 	var status := UITheme.label("", 24)
 	vb.add_child(status)
 	var row := HBoxContainer.new()
@@ -36,7 +48,7 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 		status.text = "%s for hire: %d   (%d gold each)   You have %d gold\nYour army: %d of %d" % [unit_name + "s", avail, s["recruit_cost"], GameState.gold, GameState.roster.count(), GameState.party_limit()]
 		if GameState.party_room() <= 0:
 			status.text += "  (full! Level up or beat a boss to lead more)"
-		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"] or GameState.party_room() <= 0
+		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"] or GameState.party_room() <= 0 or GameState.at_war(s.get("owner", ""))
 		many.disabled = one.disabled
 	one.pressed.connect(func():
 		if GameState.recruit(id, 1) > 0:

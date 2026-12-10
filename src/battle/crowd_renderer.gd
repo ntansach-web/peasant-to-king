@@ -89,10 +89,10 @@ func _ensure(mi: MultiMeshInstance3D, n: int) -> void:
 	mm.visible_instance_count = n
 
 
-func _group(type: String, team: int) -> Dictionary:
-	var key := "%s|%d" % [type, team]
+func _group(type: String, team: int, faction := "") -> Dictionary:
+	var key := "%s|%d|%s" % [type, team, faction]
 	if not _groups.has(key):
-		var meshes := ChibiFactory.crowd_meshes(type, team)
+		var meshes := ChibiFactory.crowd_meshes(type, team, faction)
 		_groups[key] = {"body": _mm(meshes[0], ChibiFactory.crowd_material(), 32),
 			"arm": _mm(meshes[1], ChibiFactory.crowd_material(), 32), "list": []}
 	return _groups[key]
@@ -128,7 +128,7 @@ func update_all(delta: float, cam: Camera3D) -> void:
 			shadows.append(u)
 		if u.node != null:
 			continue
-		_group(u.type, u.team)["list"].append(u)
+		_group(u.type, u.team, u.faction)["list"].append(u)
 		if u.alive and u.hp < u.max_hp:
 			bars.append(u)
 	for k in _groups:

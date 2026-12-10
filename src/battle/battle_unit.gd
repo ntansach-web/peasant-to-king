@@ -24,6 +24,7 @@ var scale := CROWD_SCALE
 var look_level := 1         # hero outfit stage (farm boy / captain / king)
 var gear := {}              # hero equipment (ItemDefs ids), changes the look
 var is_boss := false
+var faction := ""           # kingdom look (FactionDefs); "" = plain
 var bomber := false         # throws bombs that hurt everyone near where they land
 
 var position := Vector3.ZERO

@@ -89,7 +89,7 @@ func _ready() -> void:
 		if not bd.is_empty():
 			announce("%s %s: \"%s\"" % [bd["name"], "★".repeat(bd["stars"]), bd["tagline"]])
 		else:
-			announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%s vs %d bandits! Fight!" % [army_label(), team_count(1)])
+			announce(("%s! Fight!" % cfg["enemy_name"]) if cfg.has("enemy_name") else "Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%s vs %d bandits! Fight!" % [army_label(), team_count(1)])
 
 
 func _process(delta: float) -> void:
@@ -173,7 +173,7 @@ func _spawn_armies() -> void:
 	enemy_total = foes.size()
 	for i in foes.size():
 		if i < cap:
-			_spawn(foes[i]["type"], 1, -1, Vector3.ZERO, {})
+			_spawn(foes[i]["type"], 1, -1, Vector3.ZERO, {}, foes[i].get("faction", ""))
 		else:
 			reserves[1].append(foes[i])
 	assign_slots(1)
@@ -216,10 +216,11 @@ func assign_slots(team: int) -> void:
 		z += rows * ROW_GAP + 1.4
 
 
-func _spawn(type: String, team: int, soldier_id: int, pos: Vector3, stats: Dictionary) -> BattleUnit:
+func _spawn(type: String, team: int, soldier_id: int, pos: Vector3, stats: Dictionary, faction := "") -> BattleUnit:
 	var u := BattleUnit.new()
 	u.position = pos
 	u.setup(type, team, stats)
+	u.faction = faction
 	u.soldier_id = soldier_id
 	u.rotation.y = 0.0 if team == 0 else PI
 	units.append(u)
@@ -655,7 +656,7 @@ func _reinforce() -> void:
 			var r: Dictionary = reserves[team].pop_front()
 			var x := rng.randf_range(-field.x * 0.4, field.x * 0.4)
 			var pos := Vector3(x, 0, field.y - 0.5) if team == 0 else Vector3(x, 0, -field.y + 0.5)
-			_spawn(r["type"], team, r.get("soldier_id", -1), pos, {})
+			_spawn(r["type"], team, r.get("soldier_id", -1), pos, {}, r.get("faction", ""))
 			active += 1
 			if team == 0:
 				announce("Reinforcements arrive!")
@@ -676,7 +677,7 @@ func _check_morale() -> void:
 			if u.team == 1 and u.is_active():
 				u.routing = true
 				u.target = null
-		announce("The bandits are running away!")
+		announce("%s are running away!" % ("The bandits" if enemy_name() == "Bandits" else enemy_name()))
 
 
 func _check_end() -> void:
@@ -720,6 +721,10 @@ func make_result() -> Dictionary:
 
 
 # ------------------------------------------------------------------ presentation
+
+func enemy_name() -> String:
+	return cfg.get("enemy_name", "Bandits")
+
 
 func team_count(team: int) -> int:
 	var n: int = reserves[team].size()
