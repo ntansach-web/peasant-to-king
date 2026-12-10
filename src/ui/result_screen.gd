@@ -42,7 +42,7 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 12)
 	vb.add_child(cards)
-	var gold_label := _card(cards, "Gold", "+0" if res["outcome"] == "victory" else "-%d" % summary["gold_lost"], Color(0.98, 0.85, 0.35))
+	var gold_label := _card(cards, "Gold", "+0" if res["outcome"] == "victory" else "-%d" % summary["gold_lost"], Color(0.98, 0.85, 0.35), 30, "gold")
 	var loot_text := "Nothing this time"
 	if not summary["loot"].is_empty():
 		var names: Array = []
@@ -53,7 +53,7 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 	var hero_text := "+%d EXP" % summary.get("hero_xp", 0)
 	if summary["hero_levels"] > 0:
 		hero_text += "\nLevel %d!" % GameState.hero["level"]
-	_card(cards, "You", hero_text, Color(0.7, 0.85, 1.0))
+	_card(cards, "You", hero_text, Color(0.7, 0.85, 1.0), 30, "exp")
 	if res["outcome"] == "victory" and summary["gold"] > 0:
 		var tw := gold_label.create_tween()
 		tw.tween_method(func(v: float): gold_label.text = "+%d" % int(v), 0.0, float(summary["gold"]), 1.0).set_delay(0.3)
@@ -81,7 +81,7 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 	row.add_child(UITheme.button("Back to the map", func(): GameState.scene_requested.emit("map"), UITheme.GREEN, Vector2(300, 70)))
 
 
-static func _card(parent: Control, title: String, value: String, color: Color, value_size := 30) -> Label:
+static func _card(parent: Control, title: String, value: String, color: Color, value_size := 30, icon := "") -> Label:
 	var pc := PanelContainer.new()
 	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxFlat.new()
@@ -98,6 +98,10 @@ static func _card(parent: Control, title: String, value: String, color: Color, v
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	pc.add_child(v)
+	if icon != "":
+		var ic := Icons.rect(icon, 52)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(ic)
 	v.add_child(UITheme.label(title, 18, UITheme.INK.lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER))
 	var val := UITheme.label(value, value_size, UITheme.INK, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(val)

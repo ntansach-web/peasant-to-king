@@ -2,3 +2,5 @@
 build/
 *.import
 export_credentials.cfg
+!assets/brand/logo.webp.import
+!assets/icons/*.import

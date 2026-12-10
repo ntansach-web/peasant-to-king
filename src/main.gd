@@ -40,7 +40,7 @@ func _build_rotate_overlay() -> void:
 	bg.color = Color(0.2, 0.35, 0.7)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_rotate_layer.add_child(bg)
-	var l := UITheme.label("Please turn your phone sideways\nto play Peasant to King", 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	var l := UITheme.label("Please turn your phone sideways\nto play " + Brand.NAME, 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	l.set_anchors_preset(Control.PRESET_FULL_RECT)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bg.add_child(l)

@@ -7,6 +7,8 @@ var map: CampaignMap
 var joystick: TouchJoystick
 var _root: Control
 var _info: Label
+var _gold_lbl: Label
+var _lvl_lbl: Label
 var _party_btn: Button
 var _toast: Label
 var _toast_t := 0.0
@@ -30,9 +32,20 @@ func _ready() -> void:
 	bar.offset_top = 12
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	bar.add_child(row)
+	row.add_child(Icons.rect("gold", 40))
+	_gold_lbl = UITheme.label("", 24)
+	_gold_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(_gold_lbl)
 	_info = UITheme.label("", 24)
 	_info.autowrap_mode = TextServer.AUTOWRAP_OFF
-	bar.add_child(_info)
+	row.add_child(_info)
+	row.add_child(Icons.rect("exp", 40))
+	_lvl_lbl = UITheme.label("", 24)
+	_lvl_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(_lvl_lbl)
 
 	var right := HBoxContainer.new()
 	right.anchor_left = 1.0
@@ -103,7 +116,9 @@ func toast(text: String) -> void:
 
 func _refresh() -> void:
 	var by_type := GameState.roster.count_by_type()
-	_info.text = "Gold %d    Day %d    Troops %d    Level %d" % [GameState.gold, int(GameState.day), GameState.roster.count(), GameState.hero["level"]]
+	_gold_lbl.text = "%d  " % GameState.gold
+	_info.text = "Day %d   Troops %d  " % [int(GameState.day), GameState.roster.count()]
+	_lvl_lbl.text = "Lv %d" % GameState.hero["level"]
 	var ready := GameState.roster.ready_to_upgrade_count()
 	_party_btn.text = "Party (%d up!)" % ready if ready > 0 else "Party"
 	if is_instance_valid(_party_btn):

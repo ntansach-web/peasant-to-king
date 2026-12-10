@@ -41,7 +41,7 @@ func _ready() -> void:
 	grid.anchor_top = 1.0
 	grid.anchor_bottom = 1.0
 	grid.offset_left = -340
-	grid.offset_top = -274
+	grid.offset_top = -318
 	grid.offset_right = -24
 	grid.offset_bottom = -24
 	_root.add_child(grid)
@@ -54,7 +54,8 @@ func _ready() -> void:
 	var colors := {"charge": UITheme.RED, "follow": UITheme.BLUE, "defend": UITheme.GREEN, "retreat": Color(0.55, 0.5, 0.48)}
 	var labels := {"charge": "Charge!", "follow": "Follow", "defend": "Hold", "retreat": "Retreat"}
 	for o in Battle.ORDERS:
-		var b := TouchButton.new(labels[o], colors[o], Vector2(152, 72))
+		var b := TouchButton.new(labels[o], colors[o], Vector2(152, 104))
+		b.icon = Icons.get_icon({"charge": "charge", "follow": "follow", "defend": "hold", "retreat": "retreat"}[o])
 		b.tapped.connect(func(): battle.set_order(o, _group))
 		grid.add_child(b)
 		_order_buttons[o] = b
@@ -78,8 +79,9 @@ func _ready() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(_status)
-	_auto_btn = TouchButton.new("Auto: Off", Color(0.45, 0.4, 0.38), Vector2(150, 56))
-	_auto_btn.font_size = 20
+	_auto_btn = TouchButton.new("Auto: Off", Color(0.45, 0.4, 0.38), Vector2(92, 80))
+	_auto_btn.icon = Icons.get_icon("auto")
+	_auto_btn.tag = "OFF"
 	_auto_btn.tapped.connect(_toggle_auto)
 	top.add_child(_auto_btn)
 	var pause := UITheme.button("Menu", _open_pause, Color(0.45, 0.4, 0.38), Vector2(110, 56))
@@ -141,6 +143,7 @@ func refresh_mode() -> void:
 func _toggle_auto() -> void:
 	battle.autopilot = not battle.autopilot
 	_auto_btn.text = "Auto: On" if battle.autopilot else "Auto: Off"
+	_auto_btn.tag = "ON" if battle.autopilot else "OFF"
 	_auto_btn.set_selected(battle.autopilot)
 	announce("Your hero fights on their own" if battle.autopilot else "You're in control")
 

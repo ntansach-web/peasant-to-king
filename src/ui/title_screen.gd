@@ -41,17 +41,23 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UITheme.get_theme()
 	layer.add_child(root)
-	var title := UITheme.label("Peasant to King", 84, Color(1.0, 0.92, 0.55), HORIZONTAL_ALIGNMENT_CENTER)
-	title.add_theme_constant_override("outline_size", 18)
-	title.add_theme_color_override("font_outline_color", Color(0.35, 0.18, 0.08))
-	title.anchor_right = 1.0
-	title.offset_top = 30
-	root.add_child(title)
+	var logo := TextureRect.new()
+	logo.texture = load(Brand.LOGO)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo.anchor_left = 0.5
+	logo.anchor_right = 0.5
+	logo.offset_left = -195
+	logo.offset_right = 195
+	logo.offset_top = 6
+	logo.offset_bottom = 266
+	root.add_child(logo)
 	var sub := UITheme.label("Raise a band of farmers. Beat the bandits. Become a legend.", 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	sub.add_theme_constant_override("outline_size", 8)
 	sub.add_theme_color_override("font_outline_color", Color(0.2, 0.12, 0.08))
 	sub.anchor_right = 1.0
-	sub.offset_top = 140
+	sub.offset_top = 262
 	root.add_child(sub)
 	var box := HBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER

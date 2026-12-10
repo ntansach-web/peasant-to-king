@@ -15,6 +15,9 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	var unit_name := TroopDefs.display_name(s["recruit_type"])
 	var one := UITheme.button("Recruit 1", func(): pass, UITheme.GREEN, Vector2(220, 68))
 	var many := UITheme.button("Recruit all I can", func(): pass, UITheme.GREEN, Vector2(300, 68))
+	for rb in [one, many]:
+		rb.icon = Icons.get_icon("recruit")
+		rb.add_theme_constant_override("icon_max_width", 54)
 	row.add_child(one)
 	row.add_child(many)
 	var refresh := func():

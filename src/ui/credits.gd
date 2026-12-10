@@ -6,7 +6,7 @@ static func open(parent: Control) -> void:
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]
 	for line in [
-		"Peasant to King: a prototype dreamed up by Nick.",
+		Brand.NAME + ": a prototype dreamed up by Nick.",
 		"Game design, code, characters and art: made for this game by Nick and Claude, built from simple shapes in Godot 4.7.",
 		"Music: original tunes composed for this game (map theme, battle theme and victory fanfare).",
 		"Sound effects: generated in code for this game.",
