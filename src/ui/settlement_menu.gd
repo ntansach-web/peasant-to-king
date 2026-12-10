@@ -20,7 +20,20 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	dim.color = Color(0, 0, 0, 0.15)
 	var owner: String = GameState.owner_of(id)
 	if owner == "player":
-		vb.add_child(UITheme.label("Your %s! It pays you %d gold a day. (Taxes, buildings and defence come in a later update.)" % [kind_name.to_lower(), Balance.CASTLE_INCOME], 21, Color(0.2, 0.45, 0.2)))
+		vb.add_child(UITheme.label("Your %s! It pays you %d gold a day. Kingdoms at war with you will try to take it back, so leave a garrison." % [kind_name.to_lower(), Balance.CASTLE_INCOME], 21, Color(0.2, 0.45, 0.2)))
+		var gl := UITheme.label("", 21)
+		vb.add_child(gl)
+		var gr := HBoxContainer.new()
+		vb.add_child(gr)
+		var upd := func():
+			gl.text = "Garrison: %d soldiers (defence %d)   With you: %d" % [GameState.castle_troops(id).size(), int(GameState.castle_defence(id)), GameState.roster.count()]
+		upd.call()
+		gr.add_child(UITheme.button("Leave 5 here", func():
+			GameState.station_troops(id, 5)
+			upd.call(), UITheme.GREEN, Vector2(220, 60)))
+		gr.add_child(UITheme.button("Take them with me", func():
+			GameState.take_troops(id)
+			upd.call(), UITheme.BLUE, Vector2(260, 60)))
 	elif owner != "":
 		var fac := FactionDefs.get_faction(owner)
 		vb.add_child(UITheme.label("%s of the %s (ruler: %s)" % [kind_name, fac["name"], fac["ruler"]], 20, FactionDefs.color(owner).darkened(0.2)))

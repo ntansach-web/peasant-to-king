@@ -296,6 +296,7 @@ func _check_boss_spawn() -> void:
 
 func _on_new_day() -> void:
 	_merc_day()
+	_castle_threats()
 	for s in WorldDefs.SETTLEMENTS:
 		if s["kind"] != "castle":
 			continue
@@ -362,6 +363,91 @@ func can_siege(settlement_id: String) -> bool:
 	var s := WorldDefs.get_settlement(settlement_id)
 	var o := owner_of(settlement_id)
 	return s.get("kind", "") == "castle" and o != "player" and at_war(o)
+
+
+## Soldiers you leave behind to hold one of your castles.
+func castle_troops(settlement_id: String) -> Array:
+	return settlements.get(settlement_id, {}).get("troops", [])
+
+
+func station_troops(settlement_id: String, n: int) -> int:
+	if owner_of(settlement_id) != "player":
+		return 0
+	var list: Array = settlements[settlement_id].get("troops", [])
+	var moved := 0
+	while moved < n and roster.count() > 0:
+		var s: Dictionary = roster.soldiers.pop_back()
+		list.append(s)
+		moved += 1
+	settlements[settlement_id]["troops"] = list
+	changed.emit()
+	return moved
+
+
+func take_troops(settlement_id: String) -> int:
+	var list: Array = castle_troops(settlement_id)
+	var n := mini(list.size(), party_room())
+	for i in n:
+		roster.soldiers.append(list.pop_back())
+	changed.emit()
+	return n
+
+
+## Defence strength of a castle you hold: walls make each defender count more.
+func castle_defence(settlement_id: String) -> float:
+	var p := 0.0
+	for s in castle_troops(settlement_id):
+		p += 1.0 + 0.5 * (int(TroopDefs.get_def(s["type"])["tier"]) - 1)
+	return p * 1.8
+
+
+## Kingdoms you are at war with send a lord to retake castles you hold.
+func _castle_threats() -> void:
+	for s in WorldDefs.SETTLEMENTS:
+		if s["kind"] != "castle" or owner_of(s["id"]) != "player":
+			continue
+		var sid: String = s["id"]
+		var coming := false
+		for l in lords:
+			if l.get("target", "") == sid:
+				coming = true
+				if not lord_active(l) or not at_war(l["faction"]):
+					l["target"] = ""
+					l["siege_until"] = 0.0
+				elif float(l.get("siege_until", 0.0)) > 0.0 and day >= float(l["siege_until"]):
+					_resolve_castle_attack(l, sid)
+		if coming:
+			continue
+		var best := {}
+		var best_d := INF
+		for l in lords:
+			if lord_active(l) and at_war(l["faction"]) and l.get("target", "") == "":
+				var d: float = l["pos"].distance_to(s["pos"])
+				if d < best_d:
+					best_d = d
+					best = l
+		if not best.is_empty() and rng.randf() < 0.35:
+			best["target"] = sid
+			world_news.emit("%s marches on %s to take it back!" % [best["name"], s["name"]])
+
+
+func _resolve_castle_attack(l: Dictionary, sid: String) -> void:
+	var name: String = WorldDefs.get_settlement(sid)["name"]
+	l["target"] = ""
+	l["siege_until"] = 0.0
+	if castle_defence(sid) >= float(l["size"]):
+		l["down_until"] = day + 4.0
+		l["size"] = 8
+		var troops: Array = castle_troops(sid)
+		for i in mini(troops.size(), 2):
+			troops.pop_back()   # a few defenders fall
+		world_news.emit("Your garrison held %s! %s retreats." % [name, l["name"]])
+	else:
+		settlements[sid]["owner"] = l["faction"]
+		settlements[sid]["troops"] = []
+		settlements[sid]["garrison"] = maxi(10, int(l["size"]) / 2)
+		world_news.emit("%s has retaken %s!" % [l["name"], name])
+	changed.emit()
 
 
 func start_siege(settlement_id: String) -> void:
@@ -667,6 +753,8 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 				summary["bounty"] = bounty
 			lord["down_until"] = day + 4.0
 			lord["size"] = 8
+			lord["target"] = ""
+			lord["siege_until"] = 0.0
 			summary["lord"] = lord["name"]
 		inventory.append_array(summary["items"])
 		g = int(round(g * (1.0 + 0.1 * skill("trade"))))
@@ -811,7 +899,8 @@ func from_data(d: Dictionary) -> void:
 		var sl: Dictionary = saved.get(ld["id"], {})
 		var p := _vec(sl.get("pos"), home + Vector2(0, 6))
 		lords.append({"id": ld["id"], "faction": ld["faction"], "name": ld["name"], "home": ld["home"],
-			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0))})
+			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0)),
+			"target": str(sl.get("target", "")) if WorldDefs.get_settlement(str(sl.get("target", ""))).size() > 0 else "", "siege_until": float(sl.get("siege_until", 0.0))})
 	bosses_beaten = []
 	for bid in _list(d, "bosses_beaten"):
 		bosses_beaten.append(str(bid))
@@ -827,6 +916,13 @@ func from_data(d: Dictionary) -> void:
 		var rec: int = int(ss.get("recruits", s["max_recruits"])) if ss is Dictionary else s["max_recruits"]
 		var gar: int = int(ss.get("garrison", Balance.CASTLE_GARRISON if s["kind"] == "castle" else 0)) if ss is Dictionary else 0
 		settlements[s["id"]] = {"recruits": rec, "garrison": gar}
+		if ss is Dictionary and ss.get("troops") is Array:
+			var tr: Array = []
+			for t in ss["troops"]:
+				if t is Dictionary and t.has("id") and TroopDefs.DEFS.has(str(t.get("type", ""))):
+					tr.append({"id": int(t["id"]), "type": str(t["type"]), "name": str(t.get("name", "Soldier")), "xp": int(t.get("xp", 0)), "kills": int(t.get("kills", 0))})
+					roster.next_id = maxi(roster.next_id, int(t["id"]) + 1)
+			settlements[s["id"]]["troops"] = tr
 		if ss is Dictionary and ss.has("owner") and (FactionDefs.FACTIONS.has(str(ss["owner"])) or str(ss["owner"]) == "player"):
 			settlements[s["id"]]["owner"] = str(ss["owner"])
 	bandits.clear()
@@ -858,7 +954,8 @@ func from_data(d: Dictionary) -> void:
 func _lords_data() -> Array:
 	var a: Array = []
 	for l in lords:
-		a.append({"id": l["id"], "pos": [l["pos"].x, l["pos"].y], "dest": [l["dest"].x, l["dest"].y], "size": l["size"], "down_until": l["down_until"]})
+		a.append({"id": l["id"], "pos": [l["pos"].x, l["pos"].y], "dest": [l["dest"].x, l["dest"].y], "size": l["size"], "down_until": l["down_until"],
+			"target": l.get("target", ""), "siege_until": l.get("siege_until", 0.0)})
 	return a
 
 

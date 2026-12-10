@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_skills", "test_more_bandits", "test_siege", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_skills", "test_more_bandits", "test_siege", "test_castle_defence", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -536,6 +536,29 @@ func test_siege() -> void:
 	GameState.load_game(TEST_SAVE)
 	check(GameState.owner_of("thornwall") == "player", "castle ownership is saved")
 	GameState.pending_battle = {}
+
+
+func test_castle_defence() -> void:
+	GameState.settlements["thornwall"]["owner"] = "player"
+	GameState.war["oakmere"] = true
+	GameState.roster.add("royal_guard", 12)
+	check(GameState.station_troops("thornwall", 12) == 12 and GameState.castle_troops("thornwall").size() == 12, "you can leave soldiers to guard your castle")
+	var l := GameState.get_lord("l_pudding")
+	l["size"] = 20
+	l["target"] = "thornwall"
+	l["siege_until"] = GameState.day + 0.5
+	GameState.advance_time(1.0)
+	check(GameState.owner_of("thornwall") == "player" and not GameState.lord_active(l), "a strong garrison holds the castle")
+	GameState.take_troops("thornwall")
+	l["down_until"] = 0.0
+	l["size"] = 30
+	l["target"] = "thornwall"
+	l["siege_until"] = GameState.day + 0.5
+	GameState.advance_time(1.0)
+	check(GameState.owner_of("thornwall") == "oakmere", "an empty castle is retaken")
+	GameState.save_game(TEST_SAVE)
+	GameState.load_game(TEST_SAVE)
+	check(GameState.owner_of("thornwall") == "oakmere", "the new owner is saved")
 
 
 func test_mercenary() -> void:

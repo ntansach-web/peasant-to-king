@@ -256,7 +256,16 @@ func _step_lords(delta: float) -> void:
 		var dest: Vector2 = l["dest"]
 		var speed := 3.0
 		l["chasing"] = false
-		if GameState.at_war(l["faction"]) and not player_safe and lpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
+		var tgt: String = l.get("target", "")
+		if tgt != "":
+			# marching on one of your castles, then camping outside it
+			var cpos: Vector2 = WorldDefs.get_settlement(tgt)["pos"] + Vector2(0, 5.5)
+			dest = cpos
+			if lpos.distance_to(cpos) < 1.0 and float(l.get("siege_until", 0.0)) <= 0.0:
+				l["siege_until"] = GameState.day + 2.0
+				if hud:
+					hud.toast("%s is besieging %s! Beat them within 2 days or keep a strong garrison." % [l["name"], WorldDefs.get_settlement(tgt)["name"]], 5.0)
+		elif GameState.at_war(l["faction"]) and not player_safe and lpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
 			dest = ppos
 			speed = 6.0
 			l["chasing"] = true
