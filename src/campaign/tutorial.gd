@@ -112,6 +112,10 @@ static func objective() -> Dictionary:
 		return {"text": "%d soldier%s can be upgraded. Open Army." % [ready, "" if ready == 1 else "s"], "target": null}
 	if GameState.skill_points() > 0:
 		return {"text": "You have a skill point! Open Hero, then Skills.", "target": null}
+	if not GameState.quest.is_empty() and GameState.quest["kind"] != "lord":
+		pass   # gang jobs: fall through so the arrow points at a gang
+	elif not GameState.quest.is_empty():
+		return {"text": "Job: " + GameState.quest_progress_text(), "target": null}
 	var best = null
 	var best_d := INF
 	var best_size := 0
@@ -131,6 +135,8 @@ static func objective() -> Dictionary:
 	if GameState.party_room() > 0 and GameState.gold >= 30 and strength < 8:
 		var t: Dictionary = WorldDefs.nearest_town(GameState.party_pos)
 		return {"text": "Hire more soldiers in %s.%s" % [t["name"], boss_txt], "target": t["pos"]}
+	if best != null and not GameState.quest.is_empty():
+		return {"text": "Job: %s. Nearest gang: %d." % [GameState.quest_progress_text(), best_size], "target": best}
 	if best != null:
 		return {"text": "Beat a bandit gang (%d) for EXP and loot.%s" % [best_size, boss_txt], "target": best}
 	return {"text": "Explore! Chests, shrines and towers hide around the map.%s" % boss_txt, "target": null}

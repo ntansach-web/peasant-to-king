@@ -109,6 +109,7 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	if s["kind"] == "town" and not GameState.at_war(owner):
 		row3.add_child(UITheme.button("Market (gear)", func(): open_market(parent, id), Color(0.75, 0.55, 0.2), Vector2(240, 64)))
 		row3.add_child(UITheme.button("Tavern", func(): open_tavern(parent, id), Color(0.55, 0.35, 0.25), Vector2(170, 64)))
+		row3.add_child(UITheme.button("Jobs", func(): open_jobs(parent, id), Color(0.35, 0.45, 0.6), Vector2(130, 64)))
 	var food_btn := UITheme.button("", func(): pass, Color(0.4, 0.6, 0.3), Vector2(330, 64))
 	row3.add_child(food_btn)
 	var food_upd := func():
@@ -185,4 +186,20 @@ static func open_tavern(parent: Control, id: String) -> void:
 		upd.call())
 	upd.call()
 	vb.add_child(b)
+	vb.add_child(UITheme.button("Back", func(): root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(0, 60)))
+
+
+static func open_jobs(parent: Control, id: String) -> void:
+	var m := UITheme.modal(parent, "Notice Board", 780)
+	var root: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	if not GameState.quest.is_empty():
+		vb.add_child(UITheme.label("Your current job: " + GameState.quest_progress_text() + "\nFinish it first. You get paid the moment it's done.", 22))
+	else:
+		var q := GameState.quest_offer(id)
+		vb.add_child(UITheme.label("WANTED: %s.\nReward: %d gold, and the local lords will like you more." % [q["text"], q["reward"]], 23))
+		vb.add_child(UITheme.button("Take the job", func():
+			GameState.take_quest(id)
+			Sfx.play("coin", -6.0)
+			root.queue_free(), UITheme.GREEN, Vector2(0, 64)))
 	vb.add_child(UITheme.button("Back", func(): root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(0, 60)))

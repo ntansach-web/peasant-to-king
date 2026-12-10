@@ -37,6 +37,7 @@ var merc := {"faction": "", "until": 0.0, "wars": []}   # mercenary contract; wa
 var food := 6.0                                   # days of food; running out only slows travel a little
 var market_bought := {}                           # "town|window" -> item ids already bought
 var tavern_round := {}                            # town id -> day you last bought a round
+var quest := {}                                   # notice-board job: kind, need, done, reward, town
 var relations := {}                               # lord id -> -100..100, how much they like you
 var scouted_until := 0.0                          # day until a watchtower climb keeps gangs marked
 var pois_used := {}                               # poi id -> day it was last used
@@ -88,6 +89,7 @@ func new_game() -> void:
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	war = {}
+	quest = {}
 	relations = {}
 	food = Balance.START_FOOD
 	market_bought = {}
@@ -449,14 +451,16 @@ func castle_defence(settlement_id: String) -> float:
 ## Kingdoms you are at war with send a lord to retake castles you hold.
 func _castle_threats() -> void:
 	for s in WorldDefs.SETTLEMENTS:
-		if s["kind"] != "castle" or owner_of(s["id"]) != "player":
+		if s["kind"] != "castle":
 			continue
+		var own := owner_of(s["id"])
+		var mine := own == "player"
 		var sid: String = s["id"]
 		var coming := false
 		for l in lords:
 			if l.get("target", "") == sid:
 				coming = true
-				if not lord_active(l) or not at_war(l["faction"]):
+				if not lord_active(l) or not _may_attack(l, sid):
 					l["target"] = ""
 					l["siege_until"] = 0.0
 				elif float(l.get("siege_until", 0.0)) > 0.0 and day >= float(l["siege_until"]):
@@ -466,20 +470,41 @@ func _castle_threats() -> void:
 		var best := {}
 		var best_d := INF
 		for l in lords:
-			if lord_active(l) and at_war(l["faction"]) and l.get("target", "") == "":
+			if lord_active(l) and _may_attack(l, sid) and l.get("target", "") == "":
 				var d: float = l["pos"].distance_to(s["pos"])
 				if d < best_d:
 					best_d = d
 					best = l
-		if not best.is_empty() and rng.randf() < 0.35:
+		# kingdoms also fight each other for castles (slower than for yours)
+		if not best.is_empty() and rng.randf() < (0.35 if mine else 0.06):
 			best["target"] = sid
 			world_news.emit("%s marches on %s to take it back!" % [best["name"], s["name"]])
+
+
+func _may_attack(l: Dictionary, sid: String) -> bool:
+	var own := owner_of(sid)
+	if own == "player":
+		return at_war(l["faction"])
+	return own != l["faction"] and factions_at_war(l["faction"], own)
 
 
 func _resolve_castle_attack(l: Dictionary, sid: String) -> void:
 	var name: String = WorldDefs.get_settlement(sid)["name"]
 	l["target"] = ""
 	l["siege_until"] = 0.0
+	var own := owner_of(sid)
+	if own != "player":
+		if garrison_of(sid) >= int(l["size"]):
+			l["down_until"] = day + 4.0
+			l["size"] = 8
+			settlements[sid]["garrison"] = maxi(6, garrison_of(sid) - 6)
+		else:
+			settlements[sid]["owner"] = l["faction"]
+			settlements[sid]["garrison"] = maxi(10, int(l["size"]) / 2)
+			l["size"] = maxi(8, int(l["size"]) / 2)
+			world_news.emit("%s of %s captured %s from %s!" % [l["name"], FactionDefs.short_name(l["faction"]), name, FactionDefs.short_name(own)])
+		changed.emit()
+		return
 	if castle_defence(sid) >= float(l["size"]):
 		l["down_until"] = day + 4.0
 		l["size"] = 8
@@ -760,6 +785,69 @@ func tavern_rumour(town_id: String) -> String:
 		"\"They say the watchtower shows every bandit for miles.\"", "\"King Tater once ate forty potatoes in one sitting.\""]
 	lines.append(jokes[(hash(town_id) + int(day)) % jokes.size()])
 	return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ notice board quests
+
+## The job a town's notice board offers today (deterministic per town and day).
+func quest_offer(town_id: String) -> Dictionary:
+	var qr := RandomNumberGenerator.new()
+	qr.seed = hash(town_id) + int(day / 2.0)
+	var lvl := int(hero["level"])
+	var owner := owner_of(town_id)
+	var foes := enemies_of(owner) if owner != "player" else []
+	var roll := qr.randi() % 3
+	if roll == 2 and not foes.is_empty() and lvl >= 4:
+		var f: String = foes[qr.randi() % foes.size()]
+		return {"kind": "lord", "faction": f, "need": 1, "done": 0, "reward": 150 + 30 * lvl, "town": town_id,
+			"text": "Defeat a lord of %s in battle" % FactionDefs.short_name(f)}
+	if roll == 1:
+		var sz := 6 + lvl * 2
+		return {"kind": "big", "size": sz, "need": 1, "done": 0, "reward": 50 + 12 * lvl, "town": town_id,
+			"text": "Beat a bandit gang of %d or more" % sz}
+	var n := 2 + qr.randi() % 2
+	return {"kind": "gangs", "need": n, "done": 0, "reward": 40 + 15 * n + 5 * lvl, "town": town_id,
+		"text": "Clear %d bandit gangs" % n}
+
+
+func take_quest(town_id: String) -> bool:
+	if not quest.is_empty():
+		return false
+	quest = quest_offer(town_id)
+	changed.emit()
+	return true
+
+
+func quest_progress_text() -> String:
+	if quest.is_empty():
+		return ""
+	return "%s (%d/%d) for %dg" % [quest["text"], quest["done"], quest["need"], quest["reward"]]
+
+
+## Called after a victory. Returns a summary line when a job is finished.
+func _quest_on_win(res: Dictionary, was_lord: Dictionary, was_bandit: bool) -> String:
+	if quest.is_empty():
+		return ""
+	match quest["kind"]:
+		"gangs":
+			if was_bandit:
+				quest["done"] += 1
+		"big":
+			if was_bandit and int(res.get("enemy_total", 0)) >= int(quest["size"]):
+				quest["done"] += 1
+		"lord":
+			if not was_lord.is_empty() and was_lord["faction"] == quest["faction"]:
+				quest["done"] += 1
+	if int(quest["done"]) < int(quest["need"]):
+		return ""
+	var r: int = quest["reward"]
+	gold += r
+	var t: Dictionary = WorldDefs.get_settlement(quest["town"])
+	for l in lords:
+		if l["faction"] == owner_of(quest["town"]):
+			change_relation(l["id"], 4)
+	quest = {}
+	return "Job done for %s! +%d gold, and its lords like you more." % [t.get("name", "the town"), r]
 
 
 # ------------------------------------------------------------------ talking to lords
@@ -1133,6 +1221,9 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 		inventory.append_array(summary["items"])
 		g = int(round(g * (1.0 + 0.1 * skill("trade"))))
 		gold += g
+		var qline := _quest_on_win(res, lord, bandit_id >= 0 and not get_bandit(bandit_id).is_empty())
+		if qline != "":
+			summary["quest"] = qline   # quest gold is paid on top and shown on its own line
 		summary["gold"] = g
 		remove_bandit(bandit_id)
 		stats["battles_won"] += 1
@@ -1226,7 +1317,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "quest": quest.duplicate(), "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -1293,6 +1384,10 @@ func from_data(d: Dictionary) -> void:
 			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0)),
 			"target": str(sl.get("target", "")) if WorldDefs.get_settlement(str(sl.get("target", ""))).size() > 0 else "", "siege_until": float(sl.get("siege_until", 0.0))})
 	food = clampf(float(d.get("food", Balance.START_FOOD)), 0.0, 30.0)
+	quest = {}
+	var qd = d.get("quest", {})
+	if qd is Dictionary and qd.has("kind") and qd.has("need") and qd.has("reward") and not WorldDefs.get_settlement(str(qd.get("town", ""))).is_empty():
+		quest = qd.duplicate()
 	market_bought = {}
 	var mb = d.get("market_bought", {})
 	if mb is Dictionary:

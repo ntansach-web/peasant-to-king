@@ -311,7 +311,7 @@ func _step_lords(delta: float) -> void:
 			dest = cpos
 			if lpos.distance_to(cpos) < 1.0 and float(l.get("siege_until", 0.0)) <= 0.0:
 				l["siege_until"] = GameState.day + 2.0
-				if hud:
+				if hud and GameState.owner_of(tgt) == "player":
 					hud.toast("%s is besieging %s! Beat them within 2 days or keep a strong garrison." % [l["name"], WorldDefs.get_settlement(tgt)["name"]], 5.0)
 		elif GameState.at_war(l["faction"]) and not player_safe and lpos.distance_to(ppos) < Balance.BANDIT_SIGHT:
 			dest = ppos

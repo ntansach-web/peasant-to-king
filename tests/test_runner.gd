@@ -12,7 +12,7 @@ const TEST_SAVE := "user://test_save.json"
 func _ready() -> void:
 	await get_tree().process_frame
 	var tests := [
-		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern",
+		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern", "test_quests_and_kingdom_conquest",
 		"test_roster_upgrade_rules", "test_roster_serialization", "test_recruit_costs_gold",
 		"test_upgrade_costs_gold", "test_time_refills_and_spawns", "test_save_load_roundtrip",
 		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
@@ -1156,3 +1156,20 @@ func test_towns_market_food_tavern() -> void:
 	GameState.food = 0.0
 	GameState.from_data(d)
 	check(GameState.food > 0.0 and not GameState.market_bought.is_empty(), "food and market are saved")
+
+
+func test_quests_and_kingdom_conquest() -> void:
+	GameState.new_game()
+	check(GameState.take_quest("brindleford") and not GameState.quest.is_empty(), "take a job from the notice board")
+	GameState.quest = {"kind": "gangs", "need": 1, "done": 0, "reward": 77, "town": "brindleford", "text": "Clear 1 bandit gangs"}
+	var g0 := GameState.gold
+	GameState.pending_battle = {"bandit_id": GameState.bandits[0]["id"], "enemy": ["bandit"]}
+	var sum := GameState.apply_battle_result({"outcome": "victory", "enemy_killed": 3, "enemy_beaten": 3, "enemy_total": 3, "fallen": [], "deployed": [], "kills": {}, "hero_kills": 0})
+	check(sum.get("quest", "") != "" and GameState.quest.is_empty() and GameState.gold >= g0 + 77, "finishing a job pays out")
+	# AI kingdoms take each other's castles
+	GameState.faction_wars = [["moonthorn", "oakmere"]]
+	var l: Dictionary = GameState.get_lord("l_gloom")
+	l["size"] = 200
+	GameState.settlements["acornhold"]["garrison"] = 5
+	GameState._resolve_castle_attack(l, "acornhold")
+	check(GameState.owner_of("acornhold") == "moonthorn", "an enemy lord can capture a weak castle")
