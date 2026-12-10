@@ -17,12 +17,40 @@ var next_id := 1
 func add(type: String, count: int = 1, rng: RandomNumberGenerator = null) -> Array:
 	var added: Array = []
 	for i in count:
-		var nm: String = NAMES[(next_id * 7 + (rng.randi() if rng else 0)) % NAMES.size()]
+		var nm := _unique_name(next_id * 7 + (rng.randi() if rng else 0))
 		var s := {"id": next_id, "type": type, "name": nm, "xp": 0, "kills": 0}
 		next_id += 1
 		soldiers.append(s)
 		added.append(s)
 	return added
+
+
+## Every soldier gets their own name; when all are taken, add II, III, ...
+func _unique_name(seed_i: int) -> String:
+	var used := {}
+	for s in soldiers:
+		used[s["name"]] = true
+	var start := absi(seed_i) % NAMES.size()
+	for k in NAMES.size():
+		var nm: String = NAMES[(start + k) % NAMES.size()]
+		if not used.has(nm):
+			return nm
+	for n in range(2, 100):
+		for k in NAMES.size():
+			var nm: String = "%s %s" % [NAMES[(start + k) % NAMES.size()], _roman(n)]
+			if not used.has(nm):
+				return nm
+	return "Soldier %d" % next_id
+
+
+static func _roman(n: int) -> String:
+	var vals := [[50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]
+	var out := ""
+	for v in vals:
+		while n >= v[0]:
+			out += v[1]
+			n -= v[0]
+	return out
 
 
 func get_soldier(id: int) -> Dictionary:

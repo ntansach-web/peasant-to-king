@@ -195,7 +195,7 @@ func _step_bandits(delta: float) -> void:
 			dest = b["wander"]
 			if bpos.distance_to(dest) < 1.0:
 				var home: Vector2 = b["home"]
-				b["wander"] = home + Vector2(GameState.rng.randf_range(-22, 22), GameState.rng.randf_range(-16, 16))
+				b["wander"] = home + Vector2(GameState.rng.randf_range(-12, 12), GameState.rng.randf_range(-9, 9))
 				dest = b["wander"]
 		var to := dest - bpos
 		if to.length() > 0.01:

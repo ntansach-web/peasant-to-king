@@ -564,7 +564,7 @@ static func _vc_mat() -> StandardMaterial3D:
 	return cm
 
 
-static func _scatter(parent: Node3D, mesh: Mesh, items: Array, mat: Material) -> void:
+static func _scatter(parent: Node3D, mesh: Mesh, items: Array, mat: Material) -> MultiMeshInstance3D:
 	# items: [[Transform3D, Color], ...]
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -579,6 +579,7 @@ static func _scatter(parent: Node3D, mesh: Mesh, items: Array, mat: Material) ->
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
+	return mi
 
 
 ## A bright painterly meadow for battles: colour patches, dirt paths,
@@ -608,13 +609,13 @@ static func meadow(parent: Node3D, half: Vector2, seed_val: int) -> void:
 		var g := rng.randf_range(0.66, 0.85)
 		var ts := rng.randf_range(0.7, 1.3)
 		tufts.append([Transform3D(Basis().scaled(Vector3(ts * 1.4, ts, ts * 1.4)), p - Vector3(0, 0.04, 0)), Color(0.42, g, 0.30)])
-	_scatter(parent, tuft, tufts, _vc_mat())
+	_scatter(parent, tuft, tufts, _vc_mat()).add_to_group("battle_decor")
 	var flowers: Array = []
 	for i in mini(int(area * 0.12), 300):
 		var p := Vector3(rng.randf_range(-half.x, half.x), 0.1, rng.randf_range(-half.y, half.y))
 		var c: Color = [Color(1, 0.9, 0.3), Color(1, 0.6, 0.8), Color.WHITE, Color(0.7, 0.75, 1.0)][i % 4]
 		flowers.append([Transform3D(Basis(), p), c])
-	_scatter(parent, Palette.ball(0.09), flowers, _vc_mat())
+	_scatter(parent, Palette.ball(0.09), flowers, _vc_mat()).add_to_group("battle_decor")
 	var bushes: Array = []
 	for i in int(area / 30.0):
 		var c := Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y * 0.8, half.y * 0.8))

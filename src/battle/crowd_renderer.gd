@@ -6,6 +6,7 @@ extends Node3D
 const ARM_POS := Vector3(0.33, 0.55, 0)
 
 var battle: Battle
+var cheap := false          # weak devices: no ground shadows under soldiers
 var _groups := {}           # "type|team" -> {body: MultiMeshInstance3D, arm: ...}
 var _shadow: MultiMeshInstance3D
 var _hp_bg: MultiMeshInstance3D
@@ -97,10 +98,10 @@ func _group(type: String, team: int) -> Dictionary:
 
 # ------------------------------------------------------------------ effects
 
-func add_slash(pos: Vector3, yaw: float, color := Color(1, 1, 0.9)) -> void:
+func add_slash(pos: Vector3, yaw: float, color := Color(1, 1, 0.9), delay := 0.0, size := 1.0) -> void:
 	if arc_fx.size() >= MAX_ARCS:
 		arc_fx.pop_front()
-	arc_fx.append({"pos": pos, "yaw": yaw, "t": 0.0, "life": 0.22, "color": color})
+	arc_fx.append({"pos": pos, "yaw": yaw, "t": -delay, "life": 0.24, "color": color, "size": size})
 
 
 func add_sparks(pos: Vector3, n: int, color := Color(1.0, 0.85, 0.3)) -> void:
@@ -121,7 +122,7 @@ func update_all(delta: float, cam: Camera3D) -> void:
 	for u in battle.units:
 		if not u.visible:
 			continue
-		if u.alive or u.death_time() < 2.5:
+		if not cheap and (u.alive or u.death_time() < 2.5):
 			shadows.append(u)
 		if u.node != null:
 			continue
@@ -139,9 +140,9 @@ func update_all(delta: float, cam: Camera3D) -> void:
 			var u: BattleUnit = list[i]
 			var s := u.scale
 			var root := Transform3D(Basis(Vector3.UP, u.rotation.y).scaled(Vector3(s, s, s)), u.position)
-			var body := root * Transform3D(Basis.from_euler(Vector3(u.body_rx, 0, u.body_rz)).scaled(Vector3(2.0 - u.squash, u.squash, 2.0 - u.squash)), Vector3(0, u.body_y, 0))
+			var body := root * Transform3D(Basis.from_euler(Vector3(u.body_rx, 0, u.body_rz)).scaled(Vector3(2.0 - u.squash, u.squash, 2.0 - u.squash)), Vector3(0, u.body_y, -u.lunge))
 			bmm.set_instance_transform(i, body)
-			amm.set_instance_transform(i, body * Transform3D(Basis(Vector3.RIGHT, u.arm_rx), ARM_POS))
+			amm.set_instance_transform(i, body * Transform3D(Basis.from_euler(Vector3(u.arm_rx, 0, u.arm_rz)), ARM_POS))
 	# shadows
 	_ensure(_shadow, shadows.size())
 	var smm := _shadow.multimesh
@@ -181,12 +182,12 @@ func update_all(delta: float, cam: Camera3D) -> void:
 	_arcs.multimesh.visible_instance_count = arc_fx.size()
 	for i in arc_fx.size():
 		var a: Dictionary = arc_fx[i]
-		var k: float = a["t"] / a["life"]
-		var sc := 0.7 + k * 0.6
+		var k: float = maxf(0.0, a["t"]) / a["life"]
+		var sc: float = (0.7 + k * 0.6) * a.get("size", 1.0)
 		var b := Basis(Vector3.UP, a["yaw"] + (k - 0.5) * 1.2).scaled(Vector3(sc, 1, sc))
 		_arcs.multimesh.set_instance_transform(i, Transform3D(b, a["pos"]))
 		var c: Color = a["color"]
-		c.a = 1.0 - k
+		c.a = 0.0 if a["t"] < 0.0 else 1.0 - k
 		_arcs.multimesh.set_instance_color(i, c)
 	# sparks
 	for i in range(spark_fx.size() - 1, -1, -1):

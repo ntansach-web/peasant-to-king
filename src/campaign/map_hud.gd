@@ -194,7 +194,7 @@ func open_encounter(bandit_id: int) -> void:
 
 
 func open_menu() -> void:
-	var m := UITheme.modal(_root, "Menu", 640)
+	var m := UITheme.modal(_root, "Menu  (%s)" % Brand.VERSION, 640)
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]
 	vb.add_child(UITheme.label("Battles won %d   Bandits beaten %d" % [GameState.stats["battles_won"], GameState.stats["bandits_defeated"]], 22, UITheme.INK, HORIZONTAL_ALIGNMENT_CENTER))

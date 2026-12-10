@@ -71,6 +71,14 @@ func _ready() -> void:
 		box.add_child(UITheme.button("Continue", func():
 			if GameState.load_game():
 				GameState.scene_requested.emit("map"), UITheme.GREEN, Vector2(280, 80)))
+	var ver := UITheme.label(Brand.VERSION, 20, Color(1, 1, 1, 0.85))
+	ver.add_theme_constant_override("outline_size", 6)
+	ver.add_theme_color_override("font_outline_color", Color(0.2, 0.12, 0.08))
+	ver.anchor_top = 1.0
+	ver.anchor_bottom = 1.0
+	ver.offset_left = 16
+	ver.offset_top = -40
+	root.add_child(ver)
 	var cred := UITheme.button("Credits", func(): Credits.open(root), Color(0.45, 0.4, 0.38), Vector2(150, 56))
 	cred.anchor_left = 1.0
 	cred.anchor_right = 1.0

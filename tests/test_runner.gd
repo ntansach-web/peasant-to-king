@@ -274,7 +274,7 @@ func test_archers_shoot() -> void:
 	e.speed = 0.0
 	e.max_hp = 1000.0
 	e.hp = 1000.0
-	e.position = Vector3(0, 0, 4)
+	e.position = b._team_centroid(0) - Vector3(0, 0, 8)
 	run(b, 6.0)
 	check(e.hp < 1000.0, "archers hit a target in range with arrows")
 	await finish(b)

@@ -42,6 +42,9 @@ var body_y := 0.0
 var body_rx := 0.0
 var body_rz := 0.0
 var arm_rx := 0.0
+var arm_rz := 0.0
+var lunge := 0.0              # body pushed forward during a strike
+var _swing_len := 0.45
 var squash := 1.0
 var _walk_t := 0.0
 var _swing_t := 0.0
@@ -135,8 +138,19 @@ func take_damage(amount: float) -> bool:
 	return false
 
 
+## Length of one attack animation; the hit/slash lands at STRIKE of the way in.
+const STRIKE := 0.45
+
+
+func swing_time() -> float:
+	if ranged:
+		return 0.5
+	return 0.62 if type in ["bandit_brute", "bandit_chief"] else 0.45
+
+
 func play_attack() -> void:
-	_swing_t = 0.3
+	_swing_len = swing_time()
+	_swing_t = _swing_len
 
 
 func face(dir: Vector3) -> void:
@@ -160,10 +174,40 @@ func animate(delta: float) -> void:
 		body_rz = lerpf(body_rz, 0.0, delta * 10.0)
 	if _swing_t > 0.0:
 		_swing_t -= delta
-		var k := 1.0 - _swing_t / 0.3
-		arm_rx = -sin(k * PI) * (0.6 if ranged else 1.7)
+		var k := 1.0 - _swing_t / _swing_len
+		if ranged:
+			# raise the bow, draw (lean back a touch), loose with a little recoil
+			var draw := smoothstep(0.0, 0.35, k) * (1.0 - smoothstep(0.8, 1.0, k))
+			arm_rx = -1.45 * draw + (0.25 * sin((k - 0.6) / 0.4 * PI) if k > 0.6 else 0.0)
+			arm_rz = 0.0
+			body_rx = 0.12 * draw
+			lunge = 0.0
+		else:
+			# wind-up back over the shoulder, fast diagonal chop forward, recover
+			var heavy := 1.35 if type in ["bandit_brute", "bandit_chief"] else 1.0
+			if k < STRIKE:
+				var w := smoothstep(0.0, STRIKE, k)
+				arm_rx = 1.1 * heavy * w
+				arm_rz = 0.5 * w
+				body_rx = 0.12 * w
+				lunge = -0.08 * w
+			elif k < STRIKE + 0.2:
+				var w := (k - STRIKE) / 0.2
+				arm_rx = lerpf(1.1 * heavy, -2.0, w * w)
+				arm_rz = lerpf(0.5, -0.5, w)
+				body_rx = lerpf(0.12, -0.35, w)
+				lunge = lerpf(-0.08, 0.3, w)
+			else:
+				var w := (k - STRIKE - 0.2) / (0.8 - STRIKE)
+				arm_rx = lerpf(-2.0, 0.0, w)
+				arm_rz = lerpf(-0.5, 0.0, w)
+				body_rx = lerpf(-0.35, 0.0, w)
+				lunge = lerpf(0.3, 0.0, w)
 	else:
 		arm_rx = lerpf(arm_rx, 0.0, delta * 10.0)
+		arm_rz = lerpf(arm_rz, 0.0, delta * 10.0)
+		body_rx = lerpf(body_rx, 0.0, delta * 10.0)
+		lunge = lerpf(lunge, 0.0, delta * 10.0)
 	if _hit_flash > 0.0:
 		_hit_flash -= delta
 		squash = 0.85
@@ -178,10 +222,10 @@ func sync_node() -> void:
 	node.position = position
 	node.rotation.y = rotation.y
 	node.visible = visible
-	_body.position.y = body_y
+	_body.position = Vector3(0, body_y, -lunge)
 	_body.rotation = Vector3(body_rx, 0, body_rz)
 	_body.scale = Vector3(2.0 - squash, squash, 2.0 - squash)
-	_arm.rotation.x = arm_rx
+	_arm.rotation = Vector3(arm_rx, 0, arm_rz)
 
 
 func death_time() -> float:

@@ -10,6 +10,7 @@ var _hp_bar: ProgressBar
 var _announce: Label
 var _announce_t := 0.0
 var _order_buttons := {}
+var _speed_btn: TouchButton
 var _group := "all"
 var _group_btn: TouchButton
 var _mode_btn: TouchButton
@@ -81,6 +82,13 @@ func _ready() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(_status)
+	_speed_btn = TouchButton.new("Speed x1 ›", Color(0.85, 0.55, 0.2), Vector2(130, 56))
+	_speed_btn.font_size = 19
+	_speed_btn.tapped.connect(func():
+		battle.time_scale = {1: 2, 2: 4, 4: 1}[battle.time_scale]
+		_speed_btn.text = "Speed x%d ›" % battle.time_scale
+		_speed_btn.set_selected(battle.time_scale > 1))
+	top.add_child(_speed_btn)
 	_auto_btn = TouchButton.new("Auto: Off", Color(0.45, 0.4, 0.38), Vector2(92, 80))
 	_auto_btn.icon = Icons.get_icon("auto")
 	_auto_btn.tag = "OFF"
@@ -133,6 +141,13 @@ func refresh_orders() -> void:
 
 
 func refresh_mode() -> void:
+	# fast-forward: always in the sandbox, and in Watch mode
+	if _speed_btn:
+		_speed_btn.visible = battle.cfg.get("skirmish", false) or battle.mode == "spectator"
+		if not _speed_btn.visible and battle.time_scale != 1:
+			battle.time_scale = 1
+			_speed_btn.text = "Speed x1 ›"
+			_speed_btn.set_selected(false)
 	_mode_btn.text = {"hero": "Mode: Hero ›", "commander": "Mode: Lead ›", "spectator": "Mode: Watch ›"}[battle.mode]
 	_mode_btn.queue_redraw()
 	_zoom_box.visible = battle.mode != "hero"
@@ -173,7 +188,7 @@ func _process(delta: float) -> void:
 	if battle.hero:
 		_hp_bar.max_value = battle.hero.max_hp
 		_hp_bar.value = maxf(battle.hero.hp, 0.0)
-	_status.text = "Your army %d   vs   Bandits left %d" % [battle.team_count(0), battle.team_count(1)]
+	_status.text = "%s   vs   Bandits %d" % [battle.army_label(), battle.team_count(1)]
 
 
 func _show_skirmish_result(res: Dictionary) -> void:

@@ -7,10 +7,10 @@ const START_PEASANTS := 3
 # Campaign map
 const DAY_SECONDS := 12.0            # real seconds per in-game day on the map
 const PLAYER_MAP_SPEED := 9.0
-const BANDIT_WANDER_SPEED := 4.0
+const BANDIT_WANDER_SPEED := 2.5   # slow, so players can catch them
 const BANDIT_CHASE_SPEED := 7.0
 const BANDIT_SIGHT := 15.0
-const ENCOUNTER_RADIUS := 2.2
+const ENCOUNTER_RADIUS := 3.2
 const SETTLEMENT_RADIUS := 4.5
 const MAX_BANDIT_PARTIES := 4
 const BANDIT_RESPAWN_DAYS := 0.75

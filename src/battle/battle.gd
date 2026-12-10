@@ -9,7 +9,7 @@ extends Node3D
 
 signal battle_ended(result: Dictionary)
 
-const BASE_FIELD := Vector2(24.0, 16.0)   # half extents (x, z) for 10 a side
+const BASE_FIELD := Vector2(26.0, 19.0)   # half extents (x, z) for 10 a side
 const ORDERS := ["charge", "follow", "defend", "retreat"]
 const ORDER_NAMES := {"charge": "Charge! Attack the nearest bandits", "follow": "Follow me and fight near me", "defend": "Hold this spot and guard it", "retreat": "Fall back to our side"}
 
@@ -39,9 +39,11 @@ var deployed: Array = []
 var fallen: Array = []
 var kills := {}
 var cap := 10
+var time_scale := 1             # fast-forward: 1, 2 or 4
 var _perf_t := 0.0             # auto quality: watches the frame rate
 var _perf_frames := 0
 var quality_drops := 0
+var _decor_hidden := false
 var field := BASE_FIELD
 var crowd: CrowdRenderer
 var fps_samples: Array = []
@@ -82,13 +84,18 @@ func _ready() -> void:
 		hud.battle = self
 		add_child(hud)
 		Sfx.play("horn", -4.0)
-		announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%d vs %d! Fight!" % [team_count(0), team_count(1)])
+		announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%s vs %d bandits! Fight!" % [army_label(), team_count(1)])
 
 
 func _process(delta: float) -> void:
 	if manual_step:
 		return
-	step(minf(delta, 0.05))
+	# Keep game time close to real time even at low frame rates (up to 3 small
+	# steps a frame), and run extra steps for fast-forward.
+	var d := minf(delta, 0.15)
+	var n := clampi(int(ceil(d / 0.05)), 1, 3)
+	for i in n * time_scale:
+		step(d / n)
 	_update_camera(delta)
 	crowd.update_all(delta, cam)
 	if elapsed > 2.0 and fps_samples.size() < 600:
@@ -113,6 +120,11 @@ func _auto_quality(delta: float) -> void:
 	if not GameState.fast_graphics:
 		GameState.fast_graphics = true
 		GameState.apply_graphics(get_viewport())
+	elif not _decor_hidden:
+		_decor_hidden = true
+		for n in get_tree().get_nodes_in_group("battle_decor"):
+			n.visible = false
+		crowd.cheap = true
 	elif cap > 12:
 		cap = maxi(12, int(cap * 0.7))
 		GameState.auto_cap = mini(GameState.auto_cap, cap)
@@ -164,12 +176,13 @@ func _spawn_armies() -> void:
 			u.rotation.y = PI
 
 
-const SLOT_GAP := 0.95
+const SLOT_GAP := 1.45        # side-to-side room in a block (Nick: less bunched)
+const ROW_GAP := 1.35         # front-to-back room between ranks
 
 
 ## Armies start a short march apart, even on big fields.
 func _start_z() -> float:
-	return minf(field.y - 6.0, 13.0)
+	return minf(field.y - 5.0, 16.0)
 
 
 ## Arranges a team into neat blocks: infantry in front, archers behind.
@@ -180,19 +193,19 @@ func assign_slots(team: int) -> void:
 	for u in units:
 		if u.team == team and u.is_active() and not u.is_hero:
 			(arc if u.ranged else inf).append(u)
-	var z := 1.8
+	var z := 2.2
 	for list in [inf, arc]:
 		if list.is_empty():
 			continue
-		var cols := clampi(int(ceil(sqrt(list.size() * 2.0))), 4, 18)
+		var cols := clampi(int(ceil(sqrt(list.size() * 3.0))), 5, 24)
 		cols = mini(cols, list.size())
 		var rows := int(ceil(float(list.size()) / cols))
 		for i in list.size():
 			var r: int = i / cols
 			var c: int = i % cols
 			var in_row: int = cols if r < rows - 1 else list.size() - r * cols
-			list[i].slot_offset = Vector3((c - (in_row - 1) / 2.0) * SLOT_GAP, 0, z + r * SLOT_GAP)
-		z += rows * SLOT_GAP + 1.0
+			list[i].slot_offset = Vector3((c - (in_row - 1) / 2.0) * SLOT_GAP, 0, z + r * ROW_GAP)
+		z += rows * ROW_GAP + 1.4
 
 
 func _spawn(type: String, team: int, soldier_id: int, pos: Vector3, stats: Dictionary) -> BattleUnit:
@@ -485,7 +498,9 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 		if crowd:
 			var yaw := atan2(-(t.position.x - u.position.x), -(t.position.z - u.position.z))
 			var col := Color(1, 0.95, 0.7) if u.is_hero else (Color(0.75, 0.9, 1.0) if u.team == 0 else Color(1, 0.7, 0.6))
-			crowd.add_slash(u.position + Vector3(0, 0.55 * u.scale, 0), yaw, col)
+			# the trail appears when the weapon comes down, not at the wind-up
+			var delay := u.swing_time() * BattleUnit.STRIKE
+			crowd.add_slash(u.position + Vector3(0, 0.55 * u.scale, 0), yaw, col, delay, 1.25 if u.is_hero or u.type == "bandit_brute" else 1.0)
 		_hit(u, t, dmg)
 
 
@@ -556,7 +571,8 @@ func _separate(active: Array) -> void:
 					if j <= i:
 						continue
 					var b: BattleUnit = active[j]
-					var R := a.radius + b.radius
+					# friends keep a little personal space so lines stay readable
+					var R := a.radius + b.radius + (0.3 if a.team == b.team else 0.0)
 					var ddx := b.position.x - a.position.x
 					var ddz := b.position.z - a.position.z
 					var l2 := ddx * ddx + ddz * ddz
@@ -676,6 +692,14 @@ func team_count(team: int) -> int:
 		if u.team == team and u.is_active() and not (team == 1 and u.routing):
 			n += 1
 	return n
+
+
+## "Your army 200 + Hero" style label so equal sides read as equal.
+func army_label() -> String:
+	var n := team_count(0)
+	if hero and hero.is_active():
+		return "Your army %d + Hero" % (n - 1)
+	return "Your army %d" % n
 
 
 func _team_centroid(team: int) -> Vector3:
