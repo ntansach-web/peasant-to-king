@@ -14,6 +14,38 @@ func _ready() -> void:
 	main = load("res://src/main.gd").new()
 	add_child(main)
 	await _wait(30)
+	if "siege" in args:
+		GameState.new_game()
+		GameState.tutorial_step = Tutorial.DONE
+		GameState.fast_graphics = false
+		GameState.hero["level"] = 8
+		GameState.roster.add("swordsman", 14)
+		GameState.roster.add("archer", 8)
+		GameState.roster.add("pikeman", 6)
+		GameState.war["oakmere"] = true
+		GameState.skills = {"combat": 2, "leadership": 1, "trade": 0}
+		GameState.scene_requested.emit("map")
+		await _wait(20)
+		var mp: CampaignMap = main.current
+		SkillPanel.open(mp.hud._root)
+		await _wait(10)
+		await _shot("s0_skills")
+		for n in get_tree().get_nodes_in_group("modal"):
+			n.queue_free()
+		GameState.start_siege("thornwall")
+		await _wait(30)
+		await _shot("s1_siege_start")
+		var b: Battle = main.current
+		b.autopilot = true
+		await _wait(240)
+		await _shot("s2_at_gate")
+		b.set_mode("spectator")
+		while b.gate_up() and not b.ended:
+			await _wait(10)
+		await _wait(60)
+		await _shot("s3_storm")
+		get_tree().quit()
+		return
 	if "lords" in args:
 		GameState.new_game()
 		GameState.tutorial_step = Tutorial.DONE

@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_skills", "test_more_bandits", "test_siege", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -161,7 +161,7 @@ func test_time_refills_and_spawns() -> void:
 	GameState.bandits.clear()
 	GameState.advance_time(1.0)
 	check(GameState.recruits_available("oakhaven") == 2, "two recruits arrive each day")
-	check(GameState.bandits.size() == 1, "bandit party respawns when below max")
+	check(GameState.bandits.size() >= 1, "bandit parties respawn when below max")
 
 
 func test_save_load_roundtrip() -> void:
@@ -462,6 +462,80 @@ func test_playtest_fixes() -> void:
 	b.enemy_killed = 4
 	check(b.make_result()["enemy_beaten"] == 6, "routed bandits count as beaten")
 	b.free()
+
+
+func test_skills() -> void:
+	check(GameState.skill_points() == 0, "no skill points at level 1")
+	GameState.hero["level"] = 6
+	check(GameState.skill_points() == 5, "one point per level")
+	var dmg := GameState.hero_damage()
+	var lim := GameState.party_limit()
+	var cost := GameState.price(10)
+	check(GameState.learn_skill("combat") and GameState.hero_damage() == dmg + 3, "Combat adds damage")
+	check(GameState.learn_skill("leadership") and GameState.party_limit() == lim + 3, "Leadership grows the army")
+	check(GameState.learn_skill("trade") and GameState.price(100) == 92 and cost == 10, "Trade makes things cheaper")
+	GameState.learn_skill("combat")
+	GameState.learn_skill("combat")
+	check(not GameState.learn_skill("combat"), "can't spend more points than you have")
+	GameState.save_game(TEST_SAVE)
+	GameState.new_game()
+	GameState.load_game(TEST_SAVE)
+	check(GameState.skill("combat") == 3 and GameState.skill_points() == 0, "skills are saved")
+
+
+func test_more_bandits() -> void:
+	check(GameState.bandits.size() >= 8, "plenty of bandit gangs from the start (%d)" % GameState.bandits.size())
+	GameState.bandits.clear()
+	GameState.advance_time(2.0)
+	check(GameState.bandits.size() >= 5, "gangs come back quickly (%d after 2 days)" % GameState.bandits.size())
+
+
+func test_siege() -> void:
+	check(not GameState.can_siege("thornwall"), "you can't besiege a castle you're at peace with")
+	GameState.war["oakmere"] = true
+	check(GameState.can_siege("thornwall"), "at war, Castle Thornwall can be besieged")
+	GameState.start_siege("thornwall")
+	var c := GameState.make_battle_config()
+	check(c.get("siege", false) and c["enemy"].size() == GameState.garrison_of("thornwall"), "the garrison defends the walls")
+	c["no_hud"] = true
+	c["seed"] = 5
+	c["friendly"] = []
+	for i in 40:
+		c["friendly"].append({"type": ["swordsman", "royal_guard", "archer", "pikeman"][i % 4], "soldier_id": -1})
+	c["battle_size"] = 60
+	c["hero"] = {"hp": 600, "damage": 30, "level": 8}
+	var b := Battle.new()
+	b.configure(c)
+	b.manual_step = true
+	b.autopilot = true
+	add_child(b)
+	check(b.gate_up(), "the gate starts closed")
+	var crossed_early := false
+	for k in 30 * 40:
+		b.step(1.0 / 30.0)
+		if b.gate_up():
+			for u in b.units:
+				if u.team == 0 and u.is_active() and u.position.z < b.wall_z:
+					crossed_early = true
+		if b.ended:
+			break
+	check(not crossed_early, "nobody walks through the wall while the gate stands")
+	check(not b.gate_up(), "the attackers break the gate")
+	run(b, 300)
+	var res := b.make_result()
+	print("  siege: %s in %ds, gate %d" % [res["outcome"], int(res["duration"]), int(b.gate_hp)])
+	await finish(b)
+	check(res["outcome"] == "victory", "a strong army takes the castle")
+	var sum := GameState.apply_battle_result(res)
+	check(GameState.owner_of("thornwall") == "player" and sum.get("castle", "") != "", "the castle is yours after the siege")
+	var g := GameState.gold
+	GameState.advance_time(1.0)
+	check(GameState.gold >= g + Balance.CASTLE_INCOME, "your castle pays you every day")
+	GameState.save_game(TEST_SAVE)
+	GameState.new_game()
+	GameState.load_game(TEST_SAVE)
+	check(GameState.owner_of("thornwall") == "player", "castle ownership is saved")
+	GameState.pending_battle = {}
 
 
 func test_mercenary() -> void:

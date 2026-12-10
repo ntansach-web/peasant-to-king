@@ -29,6 +29,7 @@ var inventory: Array = []                         # hero gear item ids (ItemDefs
 var equipped := {"weapon": "", "armour": "", "shield": ""}
 var play_time := 0.0                              # seconds played (paces bosses, docs/VISION.md)
 var bosses_beaten: Array = []                     # boss ids, in order
+var skills := {"combat": 0, "leadership": 0, "trade": 0}   # SkillDefs ranks
 var lords: Array = []                             # roaming lords (FactionDefs.LORDS): {id, faction, name, home, pos, dest, size, down_until}
 var war := {}                                     # faction id -> true while at war with the player
 var faction_wars: Array = []                      # ["moonthorn", "oakmere"] pairs (sorted) of kingdoms at war
@@ -66,7 +67,7 @@ func new_game() -> void:
 	party_pos = WorldDefs.START_POS
 	settlements.clear()
 	for s in WorldDefs.SETTLEMENTS:
-		settlements[s["id"]] = {"recruits": s["max_recruits"]}
+		settlements[s["id"]] = {"recruits": s["max_recruits"], "garrison": Balance.CASTLE_GARRISON if s["kind"] == "castle" else 0}
 	bandits.clear()
 	next_bandit_id = 1
 	last_spawn_day = day
@@ -83,6 +84,7 @@ func new_game() -> void:
 		spawn_bandit_party()
 	war = {}
 	merc = {"faction": "", "until": 0.0, "wars": []}
+	skills = {"combat": 0, "leadership": 0, "trade": 0}
 	faction_wars = [["moonthorn", "oakmere"], ["frostboulder", "sunwhistle"]]
 	lords = []
 	for ld in FactionDefs.LORDS:
@@ -99,11 +101,36 @@ func new_game() -> void:
 # ---------------------------------------------------------------- hero
 
 func hero_max_hp() -> int:
-	return TroopDefs.get_def("hero")["hp"] + (hero["level"] - 1) * Balance.HERO_HP_PER_LEVEL + _gear_stat("hp")
+	return TroopDefs.get_def("hero")["hp"] + (hero["level"] - 1) * Balance.HERO_HP_PER_LEVEL + _gear_stat("hp") + skill("combat") * 25
 
 
 func hero_damage() -> int:
-	return TroopDefs.get_def("hero")["damage"] + (hero["level"] - 1) * Balance.HERO_DAMAGE_PER_LEVEL + _gear_stat("damage")
+	return TroopDefs.get_def("hero")["damage"] + (hero["level"] - 1) * Balance.HERO_DAMAGE_PER_LEVEL + _gear_stat("damage") + skill("combat") * 3
+
+
+func skill(branch: String) -> int:
+	return int(skills.get(branch, 0))
+
+
+## One skill point per level after the first.
+func skill_points() -> int:
+	var spent := 0
+	for k in skills:
+		spent += int(skills[k])
+	return maxi(0, int(hero["level"]) - 1 - spent)
+
+
+func learn_skill(branch: String) -> bool:
+	if skill_points() <= 0 or skill(branch) >= SkillDefs.MAX_RANK or not SkillDefs.BRANCHES.has(branch):
+		return false
+	skills[branch] = skill(branch) + 1
+	changed.emit()
+	return true
+
+
+## Trade skill: cheaper recruits and upgrades.
+func price(base: int) -> int:
+	return maxi(1, int(round(base * (1.0 - 0.08 * skill("trade")))))
 
 
 func hero_armor() -> int:
@@ -177,9 +204,9 @@ func recruits_available(settlement_id: String) -> int:
 ## Recruits up to n troops. Returns how many were actually recruited.
 func recruit(settlement_id: String, n: int) -> int:
 	var s := WorldDefs.get_settlement(settlement_id)
-	if s.is_empty() or at_war(s.get("owner", "")):
+	if s.is_empty() or at_war(owner_of(settlement_id)):
 		return 0
-	var cost: int = s["recruit_cost"]
+	var cost: int = price(s["recruit_cost"])
 	var can := mini(mini(n, recruits_available(settlement_id)), party_room())
 	if cost > 0:
 		can = mini(can, gold / cost)
@@ -193,7 +220,7 @@ func recruit(settlement_id: String, n: int) -> int:
 
 
 func party_limit() -> int:
-	return Balance.party_limit(int(hero["level"]), bosses_beaten.size())
+	return Balance.party_limit(int(hero["level"]), bosses_beaten.size()) + skill("leadership") * 3
 
 
 ## Free places in the army (recruiting stops at the limit).
@@ -202,7 +229,7 @@ func party_room() -> int:
 
 
 func upgrade_cost(soldier: Dictionary) -> int:
-	return TroopDefs.get_def(soldier["type"])["upgrade_cost"]
+	return price(TroopDefs.get_def(soldier["type"])["upgrade_cost"])
 
 
 func upgrade_soldier(id: int, to_type: String) -> bool:
@@ -227,9 +254,11 @@ func advance_time(days: float) -> void:
 	var after := int(floor(day))
 	for i in after - before:
 		_on_new_day()
-	if bandits.size() < Balance.MAX_BANDIT_PARTIES and day - last_spawn_day >= Balance.BANDIT_RESPAWN_DAYS:
-		spawn_bandit_party()
+	if bandits.size() >= Balance.MAX_BANDIT_PARTIES:
 		last_spawn_day = day
+	while bandits.size() < Balance.MAX_BANDIT_PARTIES and day - last_spawn_day >= Balance.BANDIT_RESPAWN_DAYS:
+		spawn_bandit_party()
+		last_spawn_day += Balance.BANDIT_RESPAWN_DAYS
 	_check_boss_spawn()
 
 
@@ -267,6 +296,13 @@ func _check_boss_spawn() -> void:
 
 func _on_new_day() -> void:
 	_merc_day()
+	for s in WorldDefs.SETTLEMENTS:
+		if s["kind"] != "castle":
+			continue
+		if owner_of(s["id"]) == "player":
+			gold += Balance.CASTLE_INCOME
+		else:
+			settlements[s["id"]]["garrison"] = mini(garrison_of(s["id"]) + 1, Balance.CASTLE_GARRISON + int(day / 10.0))
 	# kingdoms sometimes go to war or make peace with each other
 	if rng.randf() < 1.0 / 25.0:
 		var fs: Array = FactionDefs.FACTIONS.keys()
@@ -290,6 +326,17 @@ func _on_new_day() -> void:
 
 func spawn_bandit_party() -> Dictionary:
 	var home: Vector2 = WorldDefs.HIDEOUTS[rng.randi() % WorldDefs.HIDEOUTS.size()]
+	if rng.randf() < 0.5:
+		# roadside gangs: somewhere out in the open, away from towns
+		for tries in 8:
+			var p := Vector2(rng.randf_range(-WorldDefs.MAP_HALF.x + 8, WorldDefs.MAP_HALF.x - 8), rng.randf_range(-WorldDefs.MAP_HALF.y + 8, WorldDefs.MAP_HALF.y - 8))
+			var ok := p.distance_to(party_pos) > 14.0
+			for s in WorldDefs.SETTLEMENTS:
+				if p.distance_to(s["pos"]) < 10.0:
+					ok = false
+			if ok:
+				home = p
+				break
 	var pos := home + Vector2(rng.randf_range(-4, 4), rng.randf_range(-4, 4))
 	var b := {"id": next_bandit_id, "pos": pos, "home": home, "wander": pos,
 		"size": Balance.bandit_party_size(day, rng)}
@@ -299,6 +346,34 @@ func spawn_bandit_party() -> Dictionary:
 
 
 # ---------------------------------------------------------------- kingdoms & contracts
+
+## Who holds a place now ("player" once you take it).
+func owner_of(settlement_id: String) -> String:
+	var st: Dictionary = settlements.get(settlement_id, {})
+	return str(st.get("owner", WorldDefs.get_settlement(settlement_id).get("owner", "")))
+
+
+func garrison_of(settlement_id: String) -> int:
+	return int(settlements.get(settlement_id, {}).get("garrison", 0))
+
+
+## A castle can be besieged when you are at war with its owner.
+func can_siege(settlement_id: String) -> bool:
+	var s := WorldDefs.get_settlement(settlement_id)
+	var o := owner_of(settlement_id)
+	return s.get("kind", "") == "castle" and o != "player" and at_war(o)
+
+
+func start_siege(settlement_id: String) -> void:
+	var o := owner_of(settlement_id)
+	var srng := RandomNumberGenerator.new()
+	srng.seed = hash(settlement_id) + int(day)
+	var enemy: Array = []
+	for t in Balance.lord_composition(maxi(8, garrison_of(settlement_id)), day + 60.0, srng):
+		enemy.append({"type": t, "faction": o})
+	pending_battle = {"siege": settlement_id, "enemy_full": enemy, "enemy_name": "%s garrison" % WorldDefs.get_settlement(settlement_id)["name"]}
+	scene_requested.emit("battle")
+
 
 func _pair(a: String, b: String) -> Array:
 	return [a, b] if a < b else [b, a]
@@ -487,6 +562,8 @@ func make_battle_config() -> Dictionary:
 	var extra := {}
 	if pending_battle.has("enemy_name"):
 		extra["enemy_name"] = pending_battle["enemy_name"]
+	if pending_battle.has("siege"):
+		extra["siege"] = true
 	return extra.merged({
 		"friendly": friendly, "enemy": enemy, "battle_size": effective_battle_size(),
 		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "armor": hero_armor(), "level": hero["level"], "gear": equipped.duplicate()},
@@ -529,7 +606,7 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			continue
 		var k: int = int(kills.get(str(id), kills.get(id, 0)))
 		s["kills"] += k
-		s["xp"] += xp_base + k * Balance.XP_PER_KILL
+		s["xp"] += int(round((xp_base + k * Balance.XP_PER_KILL) * (1.0 + 0.1 * skill("leadership"))))
 	var mvp_kills := 0
 	for id in kills:
 		var s := roster.get_soldier(int(id))
@@ -572,6 +649,15 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			summary["items"].append(["iron_sword", "plank_shield", "padded_tunic"][rng.randi() % 3])   # first win: a gift to try on
 		elif rng.randf() < Balance.GEAR_DROP_CHANCE + size * 0.01:
 			summary["items"].append(ItemDefs.roll_drop(rng, luck))
+		var siege_id: String = pending_battle.get("siege", "")
+		if siege_id != "":
+			# the castle is yours! (Phase 3 adds taxes, buildings and defence)
+			var old_owner := owner_of(siege_id)
+			settlements[siege_id]["owner"] = "player"
+			settlements[siege_id]["garrison"] = 0
+			g += 250
+			summary["castle"] = WorldDefs.get_settlement(siege_id)["name"]
+			world_news.emit("You captured %s from %s!" % [summary["castle"], FactionDefs.short_name(old_owner)])
 		if not lord.is_empty():
 			# beating a lord: a big purse, and they limp home for a few days
 			g += 60 + int(res.get("enemy_beaten", 0)) * 6
@@ -583,6 +669,7 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 			lord["size"] = 8
 			summary["lord"] = lord["name"]
 		inventory.append_array(summary["items"])
+		g = int(round(g * (1.0 + 0.1 * skill("trade"))))
 		gold += g
 		summary["gold"] = g
 		remove_bandit(bandit_id)
@@ -591,6 +678,9 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 	else:
 		if not lord.is_empty():
 			lord["size"] = maxi(4, int(lord["size"]) - int(res.get("enemy_killed", 0)))
+		var sid: String = pending_battle.get("siege", "")
+		if sid != "":
+			settlements[sid]["garrison"] = maxi(6, garrison_of(sid) - int(res.get("enemy_killed", 0)))
 		var b := get_bandit(bandit_id)
 		if not b.is_empty():
 			b["size"] = int(b["size"]) - int(res.get("enemy_killed", 0))
@@ -657,7 +747,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "war": war.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -687,6 +777,11 @@ func from_data(d: Dictionary) -> void:
 		if ItemDefs.ITEMS.has(str(eq.get(slot, ""))):
 			equipped[slot] = str(eq[slot])
 	play_time = float(d.get("play_time", 0.0))
+	skills = {"combat": 0, "leadership": 0, "trade": 0}
+	var sk = d.get("skills", {})
+	if sk is Dictionary:
+		for k in skills:
+			skills[k] = clampi(int(sk.get(k, 0)), 0, SkillDefs.MAX_RANK)
 	war = {}
 	var wd = d.get("war", {})
 	if wd is Dictionary:
@@ -730,7 +825,10 @@ func from_data(d: Dictionary) -> void:
 	for s in WorldDefs.SETTLEMENTS:
 		var ss = sd.get(s["id"], {})
 		var rec: int = int(ss.get("recruits", s["max_recruits"])) if ss is Dictionary else s["max_recruits"]
-		settlements[s["id"]] = {"recruits": rec}
+		var gar: int = int(ss.get("garrison", Balance.CASTLE_GARRISON if s["kind"] == "castle" else 0)) if ss is Dictionary else 0
+		settlements[s["id"]] = {"recruits": rec, "garrison": gar}
+		if ss is Dictionary and ss.has("owner") and (FactionDefs.FACTIONS.has(str(ss["owner"])) or str(ss["owner"]) == "player"):
+			settlements[s["id"]]["owner"] = str(ss["owner"])
 	bandits.clear()
 	for b in _list(d, "bandits"):
 		if not (b is Dictionary and b.has("id")):

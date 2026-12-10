@@ -109,6 +109,12 @@ static func open(parent: Control) -> void:
 				GameState.sell_item(id)
 				fns["rebuild"].call(), UITheme.ACCENT, Vector2(130, 52)))
 	fns["rebuild"].call()
-	var close := UITheme.button("Close", func(): root.queue_free(), UITheme.BLUE, Vector2(220, 64))
-	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	vb.add_child(close)
+	var brow := HBoxContainer.new()
+	brow.alignment = BoxContainer.ALIGNMENT_CENTER
+	brow.add_theme_constant_override("separation", 16)
+	vb.add_child(brow)
+	var pts := GameState.skill_points()
+	brow.add_child(UITheme.button("Skills (%d new!)" % pts if pts > 0 else "Skills", func():
+		root.queue_free()
+		SkillPanel.open(parent, func(): GearPanel.open(parent)), Color(0.55, 0.35, 0.75), Vector2(240, 64)))
+	brow.add_child(UITheme.button("Close", func(): root.queue_free(), UITheme.BLUE, Vector2(220, 64)))

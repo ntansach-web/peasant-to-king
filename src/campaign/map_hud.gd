@@ -259,7 +259,7 @@ func _refresh() -> void:
 	for it in GameState.inventory:
 		if GameState.is_upgrade(it):
 			new_gear += 1
-	_hero_btn.text = "Hero (new!)" if new_gear > 0 else "Hero"
+	_hero_btn.text = "Hero (new!)" if new_gear > 0 or GameState.skill_points() > 0 else "Hero"
 
 
 # ---------------------------------------------------------------- windows

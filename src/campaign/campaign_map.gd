@@ -263,7 +263,7 @@ func _step_lords(delta: float) -> void:
 		elif lpos.distance_to(dest) < 1.0:
 			var own: Array = []
 			for s in WorldDefs.SETTLEMENTS:
-				if s.get("owner", "") == l["faction"]:
+				if GameState.owner_of(s["id"]) == l["faction"]:
 					own.append(s["pos"])
 			var base: Vector2 = own[GameState.rng.randi() % own.size()] if not own.is_empty() else lpos
 			l["dest"] = base + Vector2(GameState.rng.randf_range(-14, 14), GameState.rng.randf_range(-10, 10))

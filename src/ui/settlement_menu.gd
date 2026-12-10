@@ -18,12 +18,14 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	root.move_child(bg, 0)
 	var dim: ColorRect = root.get_child(1)
 	dim.color = Color(0, 0, 0, 0.15)
-	var owner: String = s.get("owner", "")
-	if owner != "":
+	var owner: String = GameState.owner_of(id)
+	if owner == "player":
+		vb.add_child(UITheme.label("Your %s! It pays you %d gold a day. (Taxes, buildings and defence come in a later update.)" % [kind_name.to_lower(), Balance.CASTLE_INCOME], 21, Color(0.2, 0.45, 0.2)))
+	elif owner != "":
 		var fac := FactionDefs.get_faction(owner)
 		vb.add_child(UITheme.label("%s of the %s (ruler: %s)" % [kind_name, fac["name"], fac["ruler"]], 20, FactionDefs.color(owner).darkened(0.2)))
 	vb.add_child(UITheme.label("%s. %s" % [kind_name, s["blurb"]], 22))
-	if owner != "" and not GameState.at_war(owner):
+	if owner != "" and owner != "player" and not GameState.at_war(owner):
 		var foes: Array = GameState.enemies_of(owner)
 		if GameState.merc["faction"] == owner:
 			vb.add_child(UITheme.label("You serve %s as a mercenary: %d gold a day, %d days left. Beat their enemies' lords for bounties!" % [FactionDefs.short_name(owner), GameState.merc_wage(), GameState.merc_days_left()], 20, Color(0.2, 0.45, 0.2)))
@@ -38,6 +40,17 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 				if GameState.take_contract(owner):
 					Sfx.play("coin")
 					root.queue_free(), UITheme.ACCENT, Vector2(220, 60)))
+	if GameState.can_siege(id):
+		var sr := HBoxContainer.new()
+		vb.add_child(sr)
+		var sl := UITheme.label("Its gates are shut against you. %d defenders stand on the walls. Break the gate and take the castle!" % GameState.garrison_of(id), 21, Color(0.55, 0.2, 0.1))
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sr.add_child(sl)
+		sr.add_child(UITheme.button("Lay siege!", func():
+			root.queue_free()
+			GameState.start_siege(id), UITheme.RED, Vector2(220, 64)))
+	elif s["kind"] == "castle" and owner != "player" and owner != "":
+		vb.add_child(UITheme.label("To take this castle you must be at war with %s (attack one of their lords, or fight for their enemies as a mercenary)." % FactionDefs.short_name(owner), 19, Color(0.45, 0.35, 0.3)))
 	if GameState.at_war(owner):
 		var pr := HBoxContainer.new()
 		vb.add_child(pr)
@@ -60,10 +73,10 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	row.add_child(many)
 	var refresh := func():
 		var avail := GameState.recruits_available(id)
-		status.text = "%s for hire: %d   (%d gold each)   You have %d gold\nYour army: %d of %d" % [unit_name + "s", avail, s["recruit_cost"], GameState.gold, GameState.roster.count(), GameState.party_limit()]
+		status.text = "%s for hire: %d   (%d gold each)   You have %d gold\nYour army: %d of %d" % [unit_name + "s", avail, GameState.price(s["recruit_cost"]), GameState.gold, GameState.roster.count(), GameState.party_limit()]
 		if GameState.party_room() <= 0:
 			status.text += "  (full! Level up or beat a boss to lead more)"
-		one.disabled = avail <= 0 or GameState.gold < s["recruit_cost"] or GameState.party_room() <= 0 or GameState.at_war(s.get("owner", ""))
+		one.disabled = avail <= 0 or GameState.gold < GameState.price(s["recruit_cost"]) or GameState.party_room() <= 0 or GameState.at_war(owner)
 		many.disabled = one.disabled
 	one.pressed.connect(func():
 		if GameState.recruit(id, 1) > 0:

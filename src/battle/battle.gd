@@ -52,6 +52,14 @@ var rng := RandomNumberGenerator.new()
 var cam: Camera3D
 var hud: BattleHUD
 var _reinforce_timer := 0.0
+# Siege (cfg.siege): a wall across the field with a gate the attackers must break.
+var siege := false
+var wall_z := -5.0
+const GATE_HALF := 1.8
+var gate_hp := 0.0
+var gate_max := 1.0
+var _gate_node: Node3D
+var _gate_label: Label3D
 var _cam_focus := Vector3.ZERO
 
 
@@ -67,7 +75,10 @@ func _ready() -> void:
 	var on_field := mini(cap, maxi(cfg.get("friendly", []).size(), cfg.get("enemy", []).size()))
 	var grow := clampf(sqrt(float(on_field) / 10.0), 1.0, 3.2)
 	field = BASE_FIELD * grow
+	siege = cfg.get("siege", false)
 	_build_scenery()
+	if siege:
+		_build_siege()
 	crowd = CrowdRenderer.new()
 	crowd.battle = self
 	add_child(crowd)
@@ -178,6 +189,8 @@ func _spawn_armies() -> void:
 			reserves[1].append(foes[i])
 	assign_slots(1)
 	var anchor1 := Vector3(0, 0, -_start_z() + 1.0)
+	if siege:
+		anchor1 = Vector3(0, 0, wall_z - 3.0)   # defenders wait behind the wall
 	for u in units:
 		if u.team == 1:
 			u.position = anchor1 + Vector3(-u.slot_offset.x, 0, -u.slot_offset.z) + Vector3(rng.randf_range(-0.15, 0.15), 0, rng.randf_range(-0.15, 0.15))
@@ -303,9 +316,15 @@ func step(delta: float) -> void:
 	for u in foes:
 		_think(u, delta, friends)
 	var active: Array = friends + foes
+	if siege:
+		for u in active:
+			_siege_think(u, delta)
 	for u in active:
 		u.position += u.velocity * delta
 	_separate(active)
+	if siege:
+		for u in active:
+			_wall_clamp(u)
 	for u in active:
 		u.position.x = clampf(u.position.x, -field.x, field.x)
 		u.position.z = clampf(u.position.z, -field.y - (3.0 if u.routing else 0.0), field.y)
@@ -407,6 +426,125 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 	else:
 		u.velocity = Vector3.ZERO
 		u.face(Vector3(0, 0, -1))
+
+
+# ------------------------------------------------------------------ siege
+
+func _build_siege() -> void:
+	var garrison := 0
+	for e in cfg.get("enemy", []):
+		garrison += 1
+	gate_max = 1200.0 + garrison * 50.0
+	gate_hp = gate_max
+	var stone := Palette.STONE
+	for sx in [-1.0, 1.0]:
+		var w := field.x + 6.0 - GATE_HALF
+		var cx: float = sx * (GATE_HALF + w / 2.0)
+		Palette.part(self, Palette.box(Vector3(w, 1.5, 1.2)), stone, Vector3(cx, 0.75, wall_z))
+		var n := int(w / 1.4)
+		for i in n:
+			var x: float = sx * (GATE_HALF + 0.7 + i * 1.4)
+			Palette.part(self, Palette.box(Vector3(0.7, 0.45, 1.3)), stone.lightened(0.08), Vector3(x, 1.7, wall_z))
+		# gate towers
+		Palette.part(self, Palette.cyl(1.0, 1.1, 2.6, 10), stone.darkened(0.05), Vector3(sx * (GATE_HALF + 0.9), 1.3, wall_z))
+		Palette.part(self, Palette.cyl(0.0, 1.25, 1.1, 10), Color(0.80, 0.25, 0.22), Vector3(sx * (GATE_HALF + 0.9), 3.15, wall_z))
+	_gate_node = Node3D.new()
+	add_child(_gate_node)
+	Palette.part(_gate_node, Palette.box(Vector3(GATE_HALF * 2.0, 1.9, 0.5)), Palette.WOOD, Vector3(0, 0.95, wall_z))
+	for y in [0.45, 1.5]:
+		Palette.part(_gate_node, Palette.box(Vector3(GATE_HALF * 2.0 + 0.05, 0.16, 0.56)), Palette.STEEL.darkened(0.3), Vector3(0, y, wall_z))
+	_gate_label = WorldArt.label(self, "", Vector3(0, 3.0, wall_z), 72, Color(1.0, 0.85, 0.4))
+	_update_gate_label()
+
+
+func gate_up() -> bool:
+	return siege and gate_hp > 0.0
+
+
+func _update_gate_label() -> void:
+	if _gate_label:
+		_gate_label.text = "Gate %d" % int(ceil(gate_hp)) if gate_up() else ""
+
+
+func hit_gate(attacker: BattleUnit, dmg: float) -> void:
+	if not gate_up():
+		return
+	gate_hp -= dmg
+	if crowd:
+		crowd.add_sparks(Vector3(attacker.position.x, 1.2, wall_z + 0.3), 3, Color(0.85, 0.65, 0.35))
+	_sound("hit", Vector3(0, 0, wall_z), -6.0, 0.08)
+	if gate_hp <= 0.0:
+		gate_hp = 0.0
+		if _gate_node:
+			_gate_node.visible = false
+		if crowd:
+			crowd.add_sparks(Vector3(0, 1.0, wall_z), 20, Color(0.7, 0.5, 0.3))
+		_sound("clang", Vector3(0, 0, wall_z), 4.0, 0.0)
+		announce("The gate is broken! Storm the castle!")
+	_update_gate_label()
+
+
+## Siege rules on top of the normal AI: attackers bash the gate while it
+## stands, defenders hold behind it, and everyone uses the gap to cross.
+func _siege_think(u: BattleUnit, delta: float) -> void:
+	var side := 1.0 if u.position.z > wall_z else -1.0
+	var gate_front := Vector3(clampf(u.slot_offset.x * 0.35, -GATE_HALF + 0.5, GATE_HALF - 0.5), 0, wall_z + side * 1.4)
+	if gate_up():
+		if u.team == 0 and not u.ranged and side > 0.0:
+			var t := u.target
+			var reachable: bool = t != null and t.is_active() and t.position.z > wall_z
+			var controlled: bool = u.is_hero and player_controls_hero()
+			if controlled:
+				if u.attack_timer <= 0.0 and absf(u.position.x) < GATE_HALF + 0.6 and u.position.z - wall_z < 2.4 and not reachable:
+					u.attack_timer = u.cooldown
+					u.play_attack()
+					hit_gate(u, u.damage)
+				return
+			if not reachable:
+				var to := gate_front - u.position
+				to.y = 0
+				if to.length() > 0.9:
+					u.velocity = to.normalized() * u.speed
+					u.face(to)
+				else:
+					u.velocity = Vector3.ZERO
+					u.face(Vector3(0, 0, -1))
+					if u.attack_timer <= 0.0:
+						u.attack_timer = u.cooldown * rng.randf_range(0.9, 1.1)
+						u.play_attack()
+						hit_gate(u, u.damage)
+		elif u.team == 1 and not u.ranged and not u.routing:
+			# defenders hold the yard behind the gate
+			var t := u.target
+			if t == null or not t.is_active() or t.position.z > wall_z:
+				var post := Vector3(clampf(u.slot_offset.x * 0.5, -6.0, 6.0), 0, wall_z - 2.2 - absf(u.slot_offset.z) * 0.3)
+				var to := post - u.position
+				to.y = 0
+				u.velocity = to.normalized() * u.speed if to.length() > 0.5 else Vector3.ZERO
+				if to.length() > 0.5:
+					u.face(to)
+		return
+	# gate broken: route through the gap when the goal is on the other side
+	if absf(u.position.x) > GATE_HALF - 0.4 and u.velocity.z * side < 0.0 and absf(u.position.z - wall_z) < 3.5:
+		var gap := Vector3(clampf(u.position.x, -GATE_HALF + 0.6, GATE_HALF - 0.6), 0, wall_z + side * 0.2)
+		var to := gap - u.position
+		to.y = 0
+		u.velocity = to.normalized() * maxf(u.velocity.length(), u.speed * 0.8)
+
+
+## Nobody walks through stone: only the open gate lets units cross.
+func _wall_clamp(u: BattleUnit) -> void:
+	var open_gap := not gate_up() and absf(u.position.x) < GATE_HALF
+	if open_gap:
+		return
+	var d := u.position.z - wall_z
+	if absf(d) < 1.0:
+		var side := 1.0 if u.velocity.z <= 0.0 and d >= 0.0 else (-1.0 if d < 0.0 else 1.0)
+		if u.team == 0 and gate_up():
+			side = 1.0
+		elif u.team == 1 and gate_up():
+			side = -1.0
+		u.position.z = wall_z + side * 1.0
 
 
 func _player_input() -> Vector2:

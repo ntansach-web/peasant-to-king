@@ -12,8 +12,8 @@ const BANDIT_CHASE_SPEED := 7.0
 const BANDIT_SIGHT := 15.0
 const ENCOUNTER_RADIUS := 3.2
 const SETTLEMENT_RADIUS := 4.5
-const MAX_BANDIT_PARTIES := 4
-const BANDIT_RESPAWN_DAYS := 0.75
+const MAX_BANDIT_PARTIES := 9        # Nick: more bandits to fight
+const BANDIT_RESPAWN_DAYS := 0.3
 const ENCOUNTER_GRACE := 3.0         # seconds of safety after menus / battles
 const BRIBE_COST := 20
 
@@ -50,6 +50,10 @@ static func bandit_party_size(day: float, rng: RandomNumberGenerator) -> int:
 	# paced to the vision targets: ~4 at the start, ~12 by Runt Rick (30 min)
 	var base := 3.0 + day * 0.3
 	return clampi(int(round(base * rng.randf_range(0.8, 1.25))), 3, 80)
+
+
+const CASTLE_GARRISON := 24          # defenders in a castle at the start
+const CASTLE_INCOME := 40            # gold a day from a castle you hold
 
 
 ## Lords lead armies that grow over time (bigger than bandit gangs).

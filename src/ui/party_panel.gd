@@ -29,7 +29,7 @@ static func open(parent: Control) -> void:
 				continue
 			if GameState.roster.is_ready_to_upgrade(s):
 				for to in d["upgrades"]:
-					var e: Array = ready_to.get(to, [0, d["upgrade_cost"]])
+					var e: Array = ready_to.get(to, [0, GameState.price(d["upgrade_cost"])])
 					e[0] += 1
 					ready_to[to] = e
 			else:
@@ -100,15 +100,15 @@ static func open(parent: Control) -> void:
 			if GameState.roster.is_ready_to_upgrade(s):
 				for to in d["upgrades"]:
 					ready_types[to] = true
-					var b := UITheme.button("%s (%dg)" % [TroopDefs.display_name(to), d["upgrade_cost"]], func():
+					var b := UITheme.button("%s (%dg)" % [TroopDefs.display_name(to), GameState.price(d["upgrade_cost"])], func():
 						if GameState.upgrade_soldier(s["id"], to):
 							Sfx.play("recruit")
 						rebuild.call(), UITheme.GREEN if to == "swordsman" else UITheme.BLUE, Vector2(0, 52))
 					b.add_theme_font_size_override("font_size", 20)
-					b.disabled = GameState.gold < d["upgrade_cost"]
+					b.disabled = GameState.gold < GameState.price(d["upgrade_cost"])
 					row.add_child(b)
 			else:
-				var xl := UITheme.label("%d/%d EXP, then %dg to upgrade" % [s["xp"], d["upgrade_xp"], d["upgrade_cost"]], 20, Color(0.4, 0.3, 0.25))
+				var xl := UITheme.label("%d/%d EXP, then %dg to upgrade" % [s["xp"], d["upgrade_xp"], GameState.price(d["upgrade_cost"])], 20, Color(0.4, 0.3, 0.25))
 				xl.autowrap_mode = TextServer.AUTOWRAP_OFF
 				row.add_child(xl)
 	fns["rebuild"] = rebuild
