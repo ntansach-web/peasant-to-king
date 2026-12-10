@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -87,6 +87,22 @@ func test_first_ten_minutes() -> void:
 func test_sfx_generated() -> void:
 	for n in ["hit", "clang", "bow", "coin", "recruit", "victory", "defeat", "click", "horn"]:
 		check(Sfx.has_sound(n), "sound '%s' generated" % n)
+
+
+func test_music_and_auto() -> void:
+	for n in ["map", "battle", "victory"]:
+		var st = load(Sfx.MUSIC[n])
+		check(st is AudioStreamOggVorbis and st.get_length() > 3.0, "music '%s' loads" % n)
+	var lvl := Sfx.music_level
+	Sfx.cycle_music_level()
+	check(Sfx.music_level != lvl, "music level cycles")
+	Sfx.music_level = lvl
+	var b := make_battle(["peasant"], ["bandit"])
+	b.autopilot = false
+	check(b.player_controls_hero(), "player steers by default")
+	b.autopilot = true
+	check(not b.player_controls_hero(), "Auto lets the hero fight alone")
+	await finish(b)
 
 
 func test_roster_upgrade_rules() -> void:

@@ -12,6 +12,7 @@ const STYLE := {
 static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 	var st: Dictionary = STYLE[res["outcome"]]
 	Sfx.play(st["sound"])
+	Sfx.play_music("victory" if res["outcome"] == "victory" else "")
 	var m := UITheme.modal(parent, "", 900)
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]

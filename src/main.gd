@@ -27,6 +27,7 @@ func goto(scene_name: String) -> void:
 		_:
 			current = TitleScreen.new()
 	current.process_mode = Node.PROCESS_MODE_PAUSABLE
+	Sfx.play_music("battle" if scene_name == "battle" else "map")
 	call_deferred("add_child", current)
 	GameState.apply_graphics(get_viewport())
 

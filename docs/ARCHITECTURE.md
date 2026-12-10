@@ -24,8 +24,21 @@ This note explains the engine choice, the code layout and how to extend it.
 * Audio can only start after the first tap. That's fine because there's no audio yet.
 * Saves go to `user://`, which Godot maps to the browser's IndexedDB. Clearing website data erases them. Private Browsing may not keep them.
 * `web/shell.html` is our copy of Godot's page shell. If the browser lacks WebGL 2 (for example cloud or remote browsers with no GPU), it shows a friendly "this browser can't run the game" screen with tips, not Godot's raw error.
-* Sounds come from `src/autoload/sfx.gd`, which synthesises them at startup, so the game ships no audio files.
+* Sound effects are synthesised at startup by `src/autoload/sfx.gd`. The music (about 150 KB of OGG in total) is original and comes from `tools/compose_music.py`, so there are no licences to track. The Menu has music (Off/Quiet/On) and sound toggles, which are saved in `user://settings.json`.
 * `touch-action: none` on the canvas stops Safari from scrolling or zooming the page during play.
+
+## 1b. Design pillars
+These come from Nick's research into what players love and hate in cute army games.
+* **Fair, never pay-to-win.** If we ever monetise, it's optional cosmetics only. No VIP heroes, paid generals or speed-ups.
+* **No forced ads, energy or stamina timers.** You play as long as you like.
+* **Offline first, and saves never wipe.** Progress is stored on the device, and save versions are migrated rather than reset. Cloud saves can come later.
+* **Manual control and optional auto.** You can steer your hero or tap *Auto*. You can command troops or just watch. Auto should never become the only fun way to play.
+* **Readable touch controls.** Big buttons, a floating joystick, and orders that work while your other thumb is moving.
+* **From nothing to a kingdom.** Start with three peasants and grow through clear, frequent upgrades, without grind walls.
+* **Short sessions that still feel epic.** A battle lasts minutes and can be huge.
+
+### Name note
+Research (Dec 2026) found the title "Peasant to King: Medieval Sim" already on the app stores, and peasanttoking.com is registered. "Peasant to King" stays our working title. Before any store release we'll pick a final name (ideas: *From Fields to Crown*, *The Peasant's Ascent*, *Humble to Highborn*).
 
 ## 2. Code layout
 

@@ -1,6 +1,6 @@
 extends Node
-## Tiny procedural sound effects (autoload "Sfx"). Every sound is generated
-## in code at startup, so the game ships no audio files at all.
+## Audio (autoload "Sfx"): tiny procedural sound effects generated in code,
+## plus original background music (assets/music, made by tools/compose_music.py).
 ## iOS/Safari only allow audio after the first tap; Godot unlocks it then.
 
 const RATE := 22050
@@ -11,10 +11,20 @@ var _players: Array = []
 var _next := 0
 var _last_play := {}
 var muted := false
+const SETTINGS_PATH := "user://settings.json"
+const MUSIC := {"map": "res://assets/music/map.ogg", "battle": "res://assets/music/battle.ogg", "victory": "res://assets/music/victory.ogg"}
+var music_level := 2          # 0 off, 1 quiet, 2 normal
+var sound_on := true
+var _music: AudioStreamPlayer
+var _music_name := ""
+var _music_tween: Tween
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_load_settings()
+	_music = AudioStreamPlayer.new()
+	add_child(_music)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		p.bus = "Master"
@@ -34,7 +44,7 @@ func _ready() -> void:
 
 
 func play(name: String, volume_db := 0.0, min_gap := 0.05) -> void:
-	if muted or not _streams.has(name):
+	if muted or not sound_on or not _streams.has(name):
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last_play.get(name, -10.0) < min_gap:
@@ -46,6 +56,80 @@ func play(name: String, volume_db := 0.0, min_gap := 0.05) -> void:
 	p.volume_db = volume_db
 	p.pitch_scale = randf_range(0.92, 1.08)
 	p.play()
+
+
+# ------------------------------------------------------------------ music
+
+func music_db() -> float:
+	return [-80.0, -18.0, -9.0][music_level]
+
+
+## Crossfades to a track ("map", "battle", "victory") or silence ("").
+func play_music(name: String) -> void:
+	if name == _music_name and _music.playing:
+		return
+	_music_name = name
+	if _music_tween:
+		_music_tween.kill()
+	_music_tween = create_tween()
+	if _music.playing:
+		_music_tween.tween_property(_music, "volume_db", -40.0, 0.6)
+	_music_tween.tween_callback(func():
+		_music.stop()
+		if name == "" or music_level == 0 or not MUSIC.has(name):
+			return
+		var st = load(MUSIC[name])
+		if st is AudioStreamOggVorbis:
+			st.loop = name != "victory"
+		_music.stream = st
+		_music.volume_db = -30.0
+		_music.play())
+	_music_tween.tween_property(_music, "volume_db", music_db(), 0.8)
+
+
+func current_music() -> String:
+	return _music_name
+
+
+func cycle_music_level() -> void:
+	music_level = (music_level + 2) % 3
+	var name := _music_name
+	_music_name = ""
+	if music_level == 0:
+		_music.stop()
+		_music_name = name
+	else:
+		_music.volume_db = music_db()
+		play_music(name)
+	_save_settings()
+
+
+func toggle_sound() -> void:
+	sound_on = not sound_on
+	_save_settings()
+
+
+func music_label() -> String:
+	return "Music: " + ["Off", "Quiet", "On"][music_level]
+
+
+func sound_label() -> String:
+	return "Sounds: " + ("On" if sound_on else "Off")
+
+
+func _load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS_PATH))
+	if typeof(d) == TYPE_DICTIONARY:
+		music_level = clampi(int(d.get("music_level", 2)), 0, 2)
+		sound_on = bool(d.get("sound_on", true))
+
+
+func _save_settings() -> void:
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"music_level": music_level, "sound_on": sound_on}))
 
 
 func has_sound(name: String) -> bool:

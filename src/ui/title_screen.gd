@@ -61,6 +61,13 @@ func _ready() -> void:
 		box.add_child(UITheme.button("Continue", func():
 			if GameState.load_game():
 				GameState.scene_requested.emit("map"), UITheme.GREEN, Vector2(280, 80)))
+	var cred := UITheme.button("Credits", func(): Credits.open(root), Color(0.45, 0.4, 0.38), Vector2(150, 56))
+	cred.anchor_left = 1.0
+	cred.anchor_right = 1.0
+	cred.offset_left = -170
+	cred.offset_right = -20
+	cred.offset_top = 16
+	root.add_child(cred)
 	box.add_child(UITheme.button("Battle sandbox", func(): _open_sandbox(root), UITheme.RED, Vector2(300, 80)))
 	box.add_child(UITheme.button("New game", func():
 		GameState.new_game()

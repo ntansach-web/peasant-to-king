@@ -15,6 +15,7 @@ var _group_btn: TouchButton
 var _mode_btn: TouchButton
 var _zoom_box: VBoxContainer
 var _hp_box: VBoxContainer
+var _auto_btn: TouchButton
 
 
 func _ready() -> void:
@@ -77,6 +78,10 @@ func _ready() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(_status)
+	_auto_btn = TouchButton.new("Auto: Off", Color(0.45, 0.4, 0.38), Vector2(150, 56))
+	_auto_btn.font_size = 20
+	_auto_btn.tapped.connect(_toggle_auto)
+	top.add_child(_auto_btn)
 	var pause := UITheme.button("Menu", _open_pause, Color(0.45, 0.4, 0.38), Vector2(110, 56))
 	top.add_child(pause)
 
@@ -132,6 +137,14 @@ func refresh_mode() -> void:
 	_group_btn.visible = battle.mode != "spectator"
 
 
+## Auto: your hero fights by themselves (handy for big battles or one-handed play).
+func _toggle_auto() -> void:
+	battle.autopilot = not battle.autopilot
+	_auto_btn.text = "Auto: On" if battle.autopilot else "Auto: Off"
+	_auto_btn.set_selected(battle.autopilot)
+	announce("Your hero fights on their own" if battle.autopilot else "You're in control")
+
+
 func _cycle_mode() -> void:
 	var modes := ["hero", "commander", "spectator"]
 	battle.set_mode(modes[(modes.find(battle.mode) + 1) % modes.size()])
@@ -162,6 +175,7 @@ func _process(delta: float) -> void:
 
 func _show_skirmish_result(res: Dictionary) -> void:
 	Sfx.play("victory" if res["outcome"] == "victory" else "defeat")
+	Sfx.play_music("victory" if res["outcome"] == "victory" else "")
 	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You left the field"}[res["outcome"]]
 	var m := UITheme.modal(_root, title, 760)
 	var vb: VBoxContainer = m[1]
@@ -182,6 +196,11 @@ func _open_pause() -> void:
 	get_tree().paused = true
 	root.process_mode = Node.PROCESS_MODE_ALWAYS
 	vb.add_child(UITheme.label("Flee to save your troops. The bandits keep their camp.", 22, UITheme.INK, HORIZONTAL_ALIGNMENT_CENTER))
+	var mus := UITheme.button(Sfx.music_label(), func(): pass, UITheme.BLUE)
+	mus.pressed.connect(func():
+		Sfx.cycle_music_level()
+		mus.text = Sfx.music_label())
+	vb.add_child(mus)
 	vb.add_child(UITheme.button("Resume", func():
 		get_tree().paused = false
 		root.queue_free()))
