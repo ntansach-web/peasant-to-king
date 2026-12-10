@@ -8,28 +8,58 @@ static func open(parent: Control) -> void:
 	var header := UITheme.label("", 22)
 	vb.add_child(header)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(980, 360)
+	scroll.custom_minimum_size = Vector2(980, 300)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	var all_btns := {}
+	var row2 := HBoxContainer.new()
+	var fns := {}   # holds rebuild so earlier lambdas can call it
+	# Bulk upgrade buttons: one per upgrade path that someone is ready for.
 	var refresh_all := func():
-		var ready := 0
+		for c in row2.get_children():
+			if c.has_meta("bulk"):
+				c.queue_free()
+		var ready_to := {}   # target type -> [count, cost each]
+		var waiting := 0
 		for s in GameState.roster.soldiers:
+			var d := TroopDefs.get_def(s["type"])
+			if d["upgrades"].is_empty():
+				continue
 			if GameState.roster.is_ready_to_upgrade(s):
-				ready += 1
-		var pd := TroopDefs.get_def("peasant")
-		for to in all_btns:
-			var btn: Button = all_btns[to]
-			var plural: String = {"swordsman": "Swordsmen", "archer": "Archers"}[to]
-			if ready == 0:
-				btn.text = "%s: need %d EXP" % [plural, pd["upgrade_xp"]]
-				btn.disabled = true
+				for to in d["upgrades"]:
+					var e: Array = ready_to.get(to, [0, d["upgrade_cost"]])
+					e[0] += 1
+					ready_to[to] = e
 			else:
-				btn.text = "Make %d %s (%dg each)" % [ready, plural, pd["upgrade_cost"]]
-				btn.disabled = GameState.gold < pd["upgrade_cost"]
+				waiting += 1
+		if ready_to.is_empty():
+			var none := UITheme.label("Nobody is ready yet: peasants need %d EXP. Win fights to earn EXP!" % TroopDefs.get_def("peasant")["upgrade_xp"] if waiting > 0 else "", 20, Color(0.45, 0.35, 0.3))
+			none.set_meta("bulk", true)
+			none.autowrap_mode = TextServer.AUTOWRAP_OFF
+			row2.add_child(none)
+			row2.move_child(none, 0)
+		var i := 0
+		for to in ready_to:
+			var cnt: int = ready_to[to][0]
+			var cost: int = ready_to[to][1]
+			var btn := UITheme.button("All %d to %s (%dg each)" % [cnt, TroopDefs.display_name(to), cost], func():
+				var n := 0
+				for s in GameState.roster.soldiers.duplicate():
+					if GameState.roster.is_ready_to_upgrade(s) and to in TroopDefs.upgrades_for(s["type"]):
+						if GameState.upgrade_soldier(s["id"], to):
+							n += 1
+				if n > 0:
+					Sfx.play("recruit")
+				fns["rebuild"].call()
+				header.text = ("Upgraded %d soldiers to %s!" % [n, TroopDefs.display_name(to)]) if n > 0 else "Not enough gold to upgrade.", UITheme.GREEN, Vector2(0, 60))
+			btn.add_theme_font_size_override("font_size", 18)
+			btn.disabled = GameState.gold < cost
+			btn.set_meta("bulk", true)
+			row2.add_child(btn)
+			row2.move_child(btn, i)
+			i += 1
 	var rebuild: Callable
 	rebuild = func():
 		refresh_all.call()
@@ -40,11 +70,14 @@ static func open(parent: Control) -> void:
 		if GameState.roster.count() == 0:
 			list.add_child(UITheme.label("No soldiers yet. Visit a town or village to recruit peasants!", 22))
 		var ready_types := {}
-		for s in GameState.roster.soldiers:
+		# soldiers ready to upgrade are listed first, with a star
+		var order: Array = GameState.roster.soldiers.duplicate()
+		order.sort_custom(func(a, b): return int(GameState.roster.is_ready_to_upgrade(a)) > int(GameState.roster.is_ready_to_upgrade(b)))
+		for s in order:
 			var row := HBoxContainer.new()
 			list.add_child(row)
 			var d := TroopDefs.get_def(s["type"])
-			var nm := UITheme.label("%s the %s" % [s["name"], d["name"]], 22)
+			var nm := UITheme.label(("★ " if GameState.roster.is_ready_to_upgrade(s) else "") + "%s the %s" % [s["name"], d["name"]], 22)
 			nm.custom_minimum_size.x = 330
 			nm.autowrap_mode = TextServer.AUTOWRAP_OFF
 			row.add_child(nm)
@@ -78,21 +111,13 @@ static func open(parent: Control) -> void:
 				var xl := UITheme.label("%d/%d EXP, then %dg to upgrade" % [s["xp"], d["upgrade_xp"], d["upgrade_cost"]], 20, Color(0.4, 0.3, 0.25))
 				xl.autowrap_mode = TextServer.AUTOWRAP_OFF
 				row.add_child(xl)
-	var row2 := HBoxContainer.new()
-	vb.add_child(row2)
-	for to in ["swordsman", "archer"]:
-		var btn := UITheme.button("", func():
-			var n := 0
-			for s in GameState.roster.soldiers.duplicate():
-				if GameState.roster.is_ready_to_upgrade(s) and to in TroopDefs.upgrades_for(s["type"]):
-					if GameState.upgrade_soldier(s["id"], to):
-						n += 1
-			if n > 0:
-				Sfx.play("recruit")
-			rebuild.call()
-			header.text = ("Upgraded %d soldiers!" % n) if n > 0 else "Not enough gold to upgrade.", UITheme.GREEN if to == "swordsman" else UITheme.BLUE, Vector2(0, 64))
-		btn.add_theme_font_size_override("font_size", 20)
-		all_btns[to] = btn
-		row2.add_child(btn)
+	fns["rebuild"] = rebuild
+	var bulk_scroll := ScrollContainer.new()
+	bulk_scroll.custom_minimum_size = Vector2(980, 72)
+	bulk_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(bulk_scroll)
+	bulk_scroll.add_child(row2)
 	rebuild.call()
-	row2.add_child(UITheme.button("Close", func(): root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(160, 64)))
+	var close := UITheme.button("Close", func(): root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(200, 60))
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	vb.add_child(close)

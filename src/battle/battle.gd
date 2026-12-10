@@ -491,7 +491,7 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 		var p := Projectile.new()
 		var dist := u.position.distance_to(t.position)
 		var miss := rng.randf() < 0.15 + 0.15 * dist / u.attack_range
-		p.setup(u, t, dmg, miss, u.type == "archer" or u.type == "bandit_archer")
+		p.setup(u, t, dmg, miss, u.type != "bandit_slinger")
 		projectiles.append(p)
 		_sound("bow", u.position, -8.0, 0.07)
 	else:

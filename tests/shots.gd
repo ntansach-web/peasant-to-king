@@ -55,6 +55,9 @@ func _ready() -> void:
 		n.queue_free()
 	GameState.gold = 500
 	GameState.recruit("brindleford", 6)
+	for pair in [["swordsman", 70], ["archer", 65], ["spearman", 10], ["royal_guard", 0], ["peasant", 25]]:
+		var x: Dictionary = GameState.roster.add(pair[0], 1)[0]
+		x["xp"] = pair[1]
 	map.hud.open_party()
 	await _wait(10)
 	await _shot("04_party")

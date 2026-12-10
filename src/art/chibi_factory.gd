@@ -11,6 +11,11 @@ class_name ChibiFactory
 ## acorn shield, leaf-cap archer in a green cloak, hooded bandit with a scarf.
 const OUTFITS := {
 	"hero":           {"tunic": Color(0.20, 0.45, 0.95), "legs": Color(0.30, 0.25, 0.40), "hat": "circlet", "cape": Color(0.85, 0.15, 0.20), "shield": "hero", "mouth": "smile"},
+	"spearman":       {"tunic": Color(0.78, 0.52, 0.28), "legs": Color(0.40, 0.30, 0.22), "hat": "helmet", "mouth": "smile"},
+	"royal_guard":    {"tunic": Color(0.78, 0.20, 0.20), "legs": Color(0.30, 0.24, 0.30), "hat": "plume_helm", "trim": Palette.GOLD, "pauldrons": Palette.STEEL, "shield": "kite", "mouth": "smile"},
+	"berserker":      {"tunic": Color(0.93, 0.78, 0.65), "legs": Color(0.32, 0.30, 0.40), "hat": "headband", "vest": Color(0.30, 0.38, 0.62), "beard": true, "brows": true, "mouth": "grin"},
+	"longbowman":     {"tunic": Color(0.28, 0.45, 0.24), "legs": Color(0.55, 0.45, 0.32), "hat": "leafcap", "cloak": Color(0.22, 0.38, 0.20), "quiver": true, "brows": true, "mouth": "smile"},
+	"pikeman":        {"tunic": Color(0.30, 0.42, 0.62), "legs": Color(0.36, 0.30, 0.26), "hat": "helmet", "pauldrons": Palette.STEEL, "trim": Palette.STEEL, "mouth": "smile"},
 	# Hero stages (docs/concept/hero_stages_v1.png): same messy brown hair and bold brows,
 	# the outfit grows from farm boy to captain to king as the hero levels up.
 	"hero_peasant":   {"tunic": Color(0.92, 0.82, 0.64), "legs": Color(0.55, 0.42, 0.30), "hat": "messy", "laces": true, "patch": true, "pouch": true, "brows": true, "mouth": "grin", "weapon": "staff"},
@@ -165,7 +170,15 @@ static func build(type: String, team: int, show_ring := true, hero_level := 1) -
 		body.add_child(sh)
 		Palette.part(sh, Palette.cyl(0.25, 0.25, 0.05, 14), Color(0.62, 0.42, 0.24))
 		Palette.part(sh, Palette.torus(0.23, 0.28), Palette.STEEL if o["shield"] == "acorn" else Palette.GOLD, Vector3.ZERO, Vector3(1, 1.5, 1))
-		if o["shield"] == "acorn":
+		if o["shield"] == "kite":
+			for ch in sh.get_children():
+				ch.queue_free()
+				sh.remove_child(ch)
+			Palette.part(sh, Palette.box(Vector3(0.46, 0.05, 0.42)), Color(0.80, 0.18, 0.18), Vector3(0, 0, -0.06))
+			Palette.part(sh, Palette.prism(Vector3(0.46, 0.3, 0.05)), Color(0.80, 0.18, 0.18), Vector3(0, 0, 0.29), Vector3.ONE, Vector3(-90, 0, 0))
+			Palette.part(sh, Palette.box(Vector3(0.52, 0.03, 0.06)), Palette.STEEL, Vector3(0, 0.01, -0.28))
+			Palette.part(sh, Palette.sphere(0.08), Palette.GOLD, Vector3(0, -0.03, 0.0), Vector3(1, 0.5, 1))
+		elif o["shield"] == "acorn":
 			Palette.part(sh, Palette.sphere(0.08), Color(0.85, 0.62, 0.32), Vector3(0, -0.03, 0.03), Vector3(0.9, 0.5, 1.1))
 			Palette.part(sh, Palette.sphere(0.08), Color(0.45, 0.30, 0.16), Vector3(0, -0.03, -0.06), Vector3(1.05, 0.5, 0.6))
 		else:
@@ -193,6 +206,10 @@ static func _add_hat(body: Node3D, hat: String, y: float) -> void:
 			Palette.part(body, Palette.sphere(0.42), Palette.STEEL, Vector3(0, y + 0.08, 0.02), Vector3(1, 0.8, 1))
 			Palette.part(body, Palette.torus(0.38, 0.46), Palette.STEEL.darkened(0.15), Vector3(0, y + 0.0, 0.02), Vector3(1, 1.2, 1))
 			Palette.part(body, Palette.box(Vector3(0.05, 0.42, 0.05)), Palette.STEEL.darkened(0.1), Vector3(0, y + 0.3, 0.02), Vector3.ONE, Vector3(-90, 0, 0))
+		"plume_helm":
+			Palette.part(body, Palette.sphere(0.42), Palette.STEEL, Vector3(0, y + 0.08, 0.02), Vector3(1, 0.8, 1))
+			Palette.part(body, Palette.torus(0.38, 0.46), Palette.GOLD, Vector3(0, y + 0.0, 0.02), Vector3(1, 1.2, 1))
+			Palette.part(body, Palette.sphere(0.16), Color(0.85, 0.15, 0.15), Vector3(0, y + 0.42, 0.12), Vector3(0.6, 1.0, 1.6))
 		"leafcap":
 			Palette.part(body, Palette.cyl(0.42, 0.44, 0.05, 12), Color(0.36, 0.55, 0.24), Vector3(0, y + 0.22, 0.02), Vector3(1, 1, 1.1), Vector3(-8, 0, 0))
 			Palette.part(body, Palette.cyl(0.08, 0.34, 0.36, 8), Color(0.42, 0.62, 0.28), Vector3(0, y + 0.38, 0.06), Vector3.ONE, Vector3(-18, 0, 0))
@@ -243,6 +260,17 @@ static func _add_weapon(arm: Node3D, weapon: String) -> void:
 		"staff":
 			Palette.part(arm, Palette.cyl(0.035, 0.03, 1.25, 6), Palette.WOOD, Vector3(0, 0.28, -0.05))
 			Palette.part(arm, Palette.sphere(0.06), Palette.WOOD.darkened(0.15), Vector3(0, 0.9, -0.05))
+		"spear", "pike":
+			var ln := 1.5 if weapon == "spear" else 2.0
+			Palette.part(arm, Palette.cyl(0.04, 0.04, ln), Palette.WOOD, Vector3(0, ln / 2 - 0.25, -0.05))
+			Palette.part(arm, Palette.cyl(0.0, 0.08, 0.28, 4), Palette.STEEL, Vector3(0, ln - 0.1, -0.05))
+			Palette.part(arm, Palette.box(Vector3(0.14, 0.12, 0.03)), Color(0.85, 0.15, 0.15), Vector3(0.07, ln - 0.32, -0.05), Vector3.ONE, Vector3(0, 0, -25))
+			Palette.part(arm, Palette.cyl(0.05, 0.05, 0.08), Palette.GOLD, Vector3(0, -0.2, -0.05))
+		"longbow":
+			Palette.part(arm, Palette.box(Vector3(0.07, 0.75, 0.07)), Palette.WOOD.lightened(0.1), Vector3(0.12, 0.38, -0.12), Vector3.ONE, Vector3(0, 0, -18))
+			Palette.part(arm, Palette.box(Vector3(0.07, 0.75, 0.07)), Palette.WOOD.lightened(0.1), Vector3(0.12, -0.3, -0.12), Vector3.ONE, Vector3(0, 0, 18))
+			Palette.part(arm, Palette.cyl(0.06, 0.06, 0.16, 8), Color(0.45, 0.25, 0.15), Vector3(0, 0.04, -0.12))
+			Palette.part(arm, Palette.box(Vector3(0.015, 1.4, 0.015)), Color(1, 0.95, 0.8), Vector3(0.3, 0.04, -0.12), Vector3.ONE, Vector3.ZERO, true)
 		"gold_sword":
 			Palette.part(arm, Palette.box(Vector3(0.15, 1.15, 0.045)), Palette.STEEL.lightened(0.3), Vector3(0, 0.75, -0.05))
 			Palette.part(arm, Palette.box(Vector3(0.04, 1.05, 0.055)), Color(1.0, 0.85, 0.35), Vector3(0, 0.72, -0.05), Vector3.ONE, Vector3.ZERO, true)

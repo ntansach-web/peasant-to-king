@@ -23,6 +23,7 @@ var stats := {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 
 # Settings (saved too)
 var battle_size := Balance.DEFAULT_BATTLE_SIZE   # 0 = Auto
+var captured: Array = []                          # soldiers held by bandits (freed by a win)
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
 var auto_cap := 60                                # learned from real frame rates
@@ -60,6 +61,7 @@ func new_game() -> void:
 	last_spawn_day = day
 	stats = {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 	pois_used = {}
+	captured = []
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	encounter_grace = Balance.ENCOUNTER_GRACE
@@ -231,7 +233,7 @@ func make_battle_config() -> Dictionary:
 ## Returns a summary dictionary for the results screen.
 func apply_battle_result(res: Dictionary) -> Dictionary:
 	var outcome: String = res["outcome"]
-	var summary := {"outcome": outcome, "gold": 0, "loot": [], "lost": [], "wounded": [],
+	var summary := {"outcome": outcome, "gold": 0, "loot": [], "lost": [], "wounded": [], "escaped": [], "captured": [], "rescued": [],
 		"xp_each": 0, "hero_levels": 0, "enemy_killed": res.get("enemy_killed", 0), "gold_lost": 0}
 	var won := outcome == "victory"
 	var survive_chance := Balance.WOUNDED_SURVIVE_CHANCE_WIN if won else Balance.WOUNDED_SURVIVE_CHANCE_LOSS
@@ -240,7 +242,15 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 		var s := roster.get_soldier(int(id))
 		if s.is_empty():
 			continue
-		if rng.randf() < survive_chance:
+		var r := rng.randf()
+		if not won and r < Balance.DEFEAT_ESCAPE_CHANCE:
+			# soft defeat (docs/VISION.md section 12): many slip away
+			summary["escaped"].append(s["name"])
+		elif not won and r < Balance.DEFEAT_ESCAPE_CHANCE + Balance.DEFEAT_CAPTURE_CHANCE:
+			summary["captured"].append(s["name"])
+			captured.append(s.duplicate())
+			roster.remove(int(id))
+		elif rng.randf() < survive_chance:
 			summary["wounded"].append(s["name"])
 		else:
 			summary["lost"].append("%s the %s" % [s["name"], TroopDefs.display_name(s["type"])])
@@ -265,6 +275,12 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 	summary["hero_kills"] = int(res.get("hero_kills", 0))
 	var hero_xp: int = int(res.get("hero_kills", 0)) * Balance.HERO_XP_PER_KILL
 	var bandit_id: int = pending_battle.get("bandit_id", -1)
+	if won and not captured.is_empty():
+		# beating bandits frees soldiers they captured earlier
+		for c in captured:
+			roster.soldiers.append(c)
+			summary["rescued"].append(c["name"])
+		captured.clear()
 	if won:
 		hero_xp += Balance.HERO_XP_PER_WIN
 		var g: int = int(res.get("enemy_killed", 0)) * Balance.GOLD_PER_BANDIT + rng.randi_range(5, 15)
@@ -314,7 +330,15 @@ func _skirmish_config(n: int) -> Dictionary:
 	var friendly: Array = []
 	for i in n:
 		var r := srng.randf()
-		friendly.append({"type": "swordsman" if r < 0.45 else ("archer" if r < 0.75 else "peasant"), "soldier_id": -1})
+		var ft := "peasant"
+		if r < 0.25: ft = "swordsman"
+		elif r < 0.40: ft = "spearman"
+		elif r < 0.60: ft = "archer"
+		elif r < 0.68: ft = "royal_guard"
+		elif r < 0.74: ft = "berserker"
+		elif r < 0.80: ft = "pikeman"
+		elif r < 0.86: ft = "longbowman"
+		friendly.append({"type": ft, "soldier_id": -1})
 	var enemy: Array = []
 	for t in Balance.bandit_composition(n, srng):
 		enemy.append({"type": t, "soldier_id": -1})
@@ -336,7 +360,7 @@ func to_data() -> Dictionary:
 		"roster": roster.to_data(), "party_pos": [party_pos.x, party_pos.y],
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
-		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -347,6 +371,9 @@ func from_data(d: Dictionary) -> void:
 	hero = {"name": str(h.get("name", "You")), "level": int(h.get("level", 1)), "xp": int(h.get("xp", 0))}
 	roster = Roster.new()
 	roster.from_data(d.get("roster", {}))
+	captured = []
+	for c in d.get("captured", []):
+		captured.append({"id": int(c["id"]), "type": str(c["type"]), "name": str(c["name"]), "xp": int(c.get("xp", 0)), "kills": int(c.get("kills", 0))})
 	pois_used = {}
 	var pu: Dictionary = d.get("pois_used", {})
 	for k in pu:
@@ -416,7 +443,7 @@ func apply_graphics(vp: Viewport) -> void:
 
 # ---------------------------------------------------------------- points of interest
 
-const MERCHANT_PRICES := {"swordsman": 40, "archer": 35}
+const MERCHANT_PRICES := {"swordsman": 40, "archer": 35, "spearman": 38}
 
 
 func poi_ready(id: String) -> bool:

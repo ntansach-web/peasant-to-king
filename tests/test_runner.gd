@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -461,6 +461,45 @@ func test_playtest_fixes() -> void:
 	b.free()
 
 
+func test_soft_defeat() -> void:
+	GameState.new_game()
+	GameState.gold = 1000
+	GameState.hero["level"] = 4
+	var ids: Array = []
+	for s in GameState.roster.add("swordsman", 40):
+		ids.append(s["id"])
+	GameState.pending_battle = {"bandit_id": GameState.bandits[0]["id"]}
+	var sum := GameState.apply_battle_result({"outcome": "defeat", "fallen": ids, "deployed": ids, "kills": {}, "enemy_killed": 0})
+	check(sum["escaped"].size() > 5 and sum["captured"].size() > 0, "after a defeat many soldiers escape and some are captured")
+	check(GameState.roster.count() >= 40 * 0.4, "a defeat keeps a good part of the army (%d of 43 left)" % GameState.roster.count())
+	check(GameState.hero["level"] == 4, "the hero keeps their level")
+	check(GameState.gold >= 750, "only a little gold is lost")
+	var held := GameState.captured.size()
+	GameState.pending_battle = {"bandit_id": GameState.bandits[0]["id"]}
+	var win := GameState.apply_battle_result({"outcome": "victory", "fallen": [], "deployed": [], "kills": {}, "enemy_killed": 3, "enemy_beaten": 3})
+	check(win["rescued"].size() == held and GameState.captured.is_empty(), "the next victory frees captured soldiers")
+	GameState.pending_battle = {}
+
+
+func test_troop_tree() -> void:
+	GameState.new_game()
+	GameState.gold = 1000
+	var s: Dictionary = GameState.roster.add("peasant", 1)[0]
+	s["xp"] = 20
+	check(GameState.upgrade_soldier(s["id"], "spearman"), "peasant can become a spearman")
+	s["xp"] = 60
+	check(GameState.upgrade_soldier(s["id"], "pikeman") and s["type"] == "pikeman", "spearman becomes a pikeman (tier 3)")
+	for pair in [["swordsman", "royal_guard"], ["swordsman", "berserker"], ["archer", "longbowman"]]:
+		check(pair[1] in TroopDefs.upgrades_for(pair[0]), "%s can become %s" % pair)
+	var t3 := TroopDefs.get_def("royal_guard")
+	var t2 := TroopDefs.get_def("swordsman")
+	check(t3["hp"] > t2["hp"] and t3["damage"] > t2["damage"] and t3["armor"] > t2["armor"], "tier 3 simply has better stats than tier 2")
+	var names := {}
+	for x in GameState.roster.add("peasant", 40):
+		names[x["name"]] = true
+	check(names.size() == 40, "every recruit gets a unique name")
+
+
 func test_points_of_interest() -> void:
 	GameState.new_game()
 	var g0 := GameState.gold
@@ -523,7 +562,7 @@ func test_apply_defeat() -> void:
 	GameState.gold = 100
 	var ids: Array = GameState.roster.soldiers.map(func(s): return s["id"])
 	GameState.apply_battle_result({"outcome": "defeat", "enemy_killed": 0, "fallen": ids, "kills": {}, "deployed": ids, "hero_kills": 0})
-	check(GameState.gold == 70, "defeat loses 30% gold")
+	check(GameState.gold == 80, "defeat loses 20% gold")
 	check(GameState.roster.count() < ids.size() + 1, "fallen soldiers may be lost")
 	var town := WorldDefs.nearest_town(GameState.party_pos)
 	check(GameState.party_pos.distance_to(town["pos"]) < 8.0, "party wakes up near a town")

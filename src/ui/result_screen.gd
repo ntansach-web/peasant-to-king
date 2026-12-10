@@ -67,6 +67,12 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 		lines.append("Fallen: " + ", ".join(summary["lost"]))
 	if not summary["wounded"].is_empty():
 		lines.append("Wounded but alive: " + ", ".join(summary["wounded"]))
+	if not summary.get("escaped", []).is_empty():
+		lines.append("Escaped and back with you: " + ", ".join(summary["escaped"]))
+	if not summary.get("captured", []).is_empty():
+		lines.append("Captured by bandits (win a fight to free them): " + ", ".join(summary["captured"]))
+	if not summary.get("rescued", []).is_empty():
+		lines.append("Rescued from the bandits: " + ", ".join(summary["rescued"]))
 	for l in lines:
 		vb.add_child(UITheme.label(l, 20))
 

@@ -28,7 +28,9 @@ const XP_PER_KILL := 6
 const GOLD_PER_BANDIT := 8
 const WOUNDED_SURVIVE_CHANCE_WIN := 0.4
 const WOUNDED_SURVIVE_CHANCE_LOSS := 0.2
-const DEFEAT_GOLD_LOSS := 0.3
+const DEFEAT_GOLD_LOSS := 0.2
+const DEFEAT_ESCAPE_CHANCE := 0.4    # downed soldiers who slip away after a loss
+const DEFEAT_CAPTURE_CHANCE := 0.15  # taken by bandits; freed by your next win
 const ROUT_FRACTION := 0.25          # bandits flee when this fraction remains
 
 # Hero progression
