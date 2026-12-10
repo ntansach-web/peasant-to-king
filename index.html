@@ -77,10 +77,14 @@ body {
 }
 
 #status-notice {
-	background-color: #5b3943;
-	border-radius: 0.5rem;
-	border: 1px solid #9b3943;
-	color: #e0e0e0;
+	background-color: #fdf3dc;
+	border-radius: 18px;
+	border: 4px solid #8c6138;
+	color: #3f2b1e;
+	max-width: 34rem;
+	max-height: 92vh;
+	overflow-y: auto;
+	font-size: 1.05rem;
 	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
 	line-height: 1.3;
 	margin: 0 2rem;
@@ -111,7 +115,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":129668,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":138108,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -149,15 +153,48 @@ const engine = new Engine(GODOT_CONFIG);
 		});
 	}
 
+	// Peasant to King: a friendly message instead of Godot's raw error.
 	function displayFailureNotice(err) {
 		console.error(err);
+		let detail = 'Unknown error';
 		if (err instanceof Error) {
-			setStatusNotice(err.message);
+			detail = err.message;
 		} else if (typeof err === 'string') {
-			setStatusNotice(err);
-		} else {
-			setStatusNotice('An unknown error occurred.');
+			detail = err;
 		}
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const h = document.createElement('div');
+		h.style.cssText = 'font-size:1.6rem;font-weight:700;margin-bottom:0.5rem';
+		h.textContent = 'Sorry, this browser can\u2019t run Peasant to King';
+		statusNotice.appendChild(h);
+		const needsGl = /webgl/i.test(detail);
+		const p = document.createElement('div');
+		p.textContent = needsGl
+			? 'The game needs 3D graphics (WebGL 2), and this browser has it switched off or unavailable.'
+			: 'Something stopped the game from starting.';
+		statusNotice.appendChild(p);
+		const ul = document.createElement('ul');
+		ul.style.cssText = 'text-align:left;margin:0.8rem 0';
+		['Try Safari on an iPhone or iPad, or Chrome, Edge or Firefox on a phone or computer.',
+		 'Turn on hardware acceleration (graphics) in the browser settings.',
+		 'Cloud or remote-desktop browsers often have no graphics card, so use a real device.',
+		 'Then reload this page.'].forEach((t) => {
+			const li = document.createElement('li');
+			li.textContent = t;
+			ul.appendChild(li);
+		});
+		statusNotice.appendChild(ul);
+		const btn = document.createElement('button');
+		btn.textContent = 'Reload';
+		btn.style.cssText = 'font-size:1.1rem;padding:0.6rem 2rem;border-radius:12px;border:3px solid #a3501d;background:#f28c38;color:#fff;font-weight:700';
+		btn.onclick = () => window.location.reload();
+		statusNotice.appendChild(btn);
+		const small = document.createElement('div');
+		small.style.cssText = 'font-size:0.75rem;opacity:0.6;margin-top:0.8rem;white-space:pre-wrap';
+		small.textContent = 'Details: ' + detail;
+		statusNotice.appendChild(small);
 		setStatusMode('notice');
 		initializing = false;
 	}
@@ -194,8 +231,7 @@ const engine = new Engine(GODOT_CONFIG);
 			});
 		} else {
 			// Display the message as usual
-			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
-			displayFailureNotice(missingMsg + missing.join('\n'));
+			displayFailureNotice('Missing: ' + missing.join(', '));
 		}
 	} else {
 		setStatusMode('progress');
