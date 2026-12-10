@@ -12,7 +12,7 @@ const TEST_SAVE := "user://test_save.json"
 func _ready() -> void:
 	await get_tree().process_frame
 	var tests := [
-		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern", "test_quests_and_kingdom_conquest",
+		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern", "test_quests_and_kingdom_conquest", "test_vassal",
 		"test_roster_upgrade_rules", "test_roster_serialization", "test_recruit_costs_gold",
 		"test_upgrade_costs_gold", "test_time_refills_and_spawns", "test_save_load_roundtrip",
 		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
@@ -1173,3 +1173,20 @@ func test_quests_and_kingdom_conquest() -> void:
 	GameState.settlements["acornhold"]["garrison"] = 5
 	GameState._resolve_castle_attack(l, "acornhold")
 	check(GameState.owner_of("acornhold") == "moonthorn", "an enemy lord can capture a weak castle")
+
+
+func test_vassal() -> void:
+	GameState.new_game()
+	check(not GameState.can_swear("l_barley") and GameState.swear_reason("l_barley") != "", "a fresh hero can't be a vassal yet")
+	GameState.hero["level"] = Balance.HERO_CAPTAIN_LEVEL
+	GameState.relations["l_barley"] = 20
+	check(GameState.swear_loyalty("l_barley") and GameState.vassal == "oakmere", "swear loyalty to Oakmere")
+	check(GameState.at_war("moonthorn") and not GameState.at_war("oakmere"), "your liege's wars become yours")
+	var g0 := GameState.gold
+	GameState._on_new_day()
+	check(GameState.gold > g0 - GameState.daily_wages() and not GameState.take_contract("sunwhistle"), "vassals get a stipend and take no merc work")
+	var d := GameState.to_data()
+	GameState.from_data(d)
+	check(GameState.vassal == "oakmere", "vassal status is saved")
+	GameState.renounce()
+	check(GameState.vassal == "" and GameState.relation("l_barley") < 20, "leaving service costs friendship")

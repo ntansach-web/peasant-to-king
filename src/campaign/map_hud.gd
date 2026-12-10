@@ -266,6 +266,8 @@ func _refresh() -> void:
 	_gold_lbl.text = "%d  " % GameState.gold
 	_info.text = "Day %d   Troops %d/%d   %s  " % [int(GameState.day), GameState.roster.count(), GameState.party_limit(),
 		"Hungry!" if GameState.is_hungry() else "Food %dd" % int(ceil(GameState.food))]
+	if GameState.vassal != "":
+		_info.text += "Vassal of %s  " % FactionDefs.short_name(GameState.vassal)
 	if GameState.merc["faction"] != "":
 		_info.text += "%s merc %dd  " % [FactionDefs.short_name(GameState.merc["faction"]), GameState.merc_days_left()]
 	_lvl_lbl.text = "Lv %d" % GameState.hero["level"]
@@ -402,9 +404,19 @@ func open_lord(lord_id: String) -> void:
 			toast("%s gulps and hands over %d gold. They won't forget this..." % [l["name"], res["gold"]], 5.0)
 		else:
 			say.text = "\"Ha! With THAT army? Begone, before I change my mind.\"  (They're too strong. Relation dropped.)", Color(0.6, 0.45, 0.4), sz))
-	var vassal := UITheme.button("Swear loyalty (soon)", func(): pass, Color(0.55, 0.5, 0.6), sz)
-	vassal.disabled = true
-	vassal.tooltip_text = "Becoming a vassal comes in a later update: level 8+ and Friendly relations."
+	var vassal: Button
+	if GameState.vassal == l["faction"]:
+		vassal = UITheme.button("Leave their service", func():
+			GameState.renounce()
+			root.queue_free(), Color(0.55, 0.5, 0.6), sz)
+	else:
+		vassal = UITheme.button("Swear loyalty", func():
+			if GameState.swear_loyalty(lord_id):
+				Sfx.play("horn", -4.0)
+				root.queue_free()
+			else:
+				say.text = GameState.swear_reason(lord_id), Color(0.55, 0.4, 0.7), sz)
+		vassal.tooltip_text = "Become a vassal: %dg a day, their wars become yours. Needs level %d and Friendly relations." % [GameState.vassal_pay(), Balance.HERO_CAPTAIN_LEVEL]
 	grid.add_child(vassal)
 	grid.add_child(UITheme.button("Attack (war!)", func():
 		root.queue_free()

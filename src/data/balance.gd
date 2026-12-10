@@ -121,3 +121,4 @@ const START_FOOD := 6.0
 const HUNGRY_SPEED := 0.8
 const MARKET_RESTOCK_DAYS := 5.0
 const ROUND_XP := 5
+const VASSAL_RELATION := 15   # "Friendly" with the lord you swear to

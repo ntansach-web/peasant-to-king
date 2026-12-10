@@ -37,6 +37,7 @@ var merc := {"faction": "", "until": 0.0, "wars": []}   # mercenary contract; wa
 var food := 6.0                                   # days of food; running out only slows travel a little
 var market_bought := {}                           # "town|window" -> item ids already bought
 var tavern_round := {}                            # town id -> day you last bought a round
+var vassal := ""                                  # kingdom you swore loyalty to ("" = free)
 var quest := {}                                   # notice-board job: kind, need, done, reward, town
 var relations := {}                               # lord id -> -100..100, how much they like you
 var scouted_until := 0.0                          # day until a watchtower climb keeps gangs marked
@@ -89,6 +90,7 @@ func new_game() -> void:
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	war = {}
+	vassal = ""
 	quest = {}
 	relations = {}
 	food = Balance.START_FOOD
@@ -328,6 +330,7 @@ func _pay_wages() -> void:
 
 func _on_new_day() -> void:
 	_eat()
+	_vassal_day()
 	_merc_day()
 	_pay_wages()
 	_castle_threats()
@@ -571,7 +574,7 @@ func merc_wage() -> int:
 
 ## Serve a kingdom for MERC_DAYS: daily pay plus bounties, and you join its wars.
 func take_contract(f: String) -> bool:
-	if merc["faction"] != "" or at_war(f) or enemies_of(f).is_empty():
+	if vassal != "" or merc["faction"] != "" or at_war(f) or enemies_of(f).is_empty():
 		return false
 	merc = {"faction": f, "until": day + MERC_DAYS, "wars": []}
 	for e in enemies_of(f):
@@ -785,6 +788,68 @@ func tavern_rumour(town_id: String) -> String:
 		"\"They say the watchtower shows every bandit for miles.\"", "\"King Tater once ate forty potatoes in one sitting.\""]
 	lines.append(jokes[(hash(town_id) + int(day)) % jokes.size()])
 	return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ vassals
+
+func can_swear(lord_id: String) -> bool:
+	var l := get_lord(lord_id)
+	return not l.is_empty() and vassal == "" and not at_war(l["faction"]) \
+		and int(hero["level"]) >= Balance.HERO_CAPTAIN_LEVEL and relation(lord_id) >= Balance.VASSAL_RELATION
+
+
+func swear_reason(lord_id: String) -> String:
+	var l := get_lord(lord_id)
+	if vassal != "":
+		return "You already serve %s." % FactionDefs.short_name(vassal)
+	if int(hero["level"]) < Balance.HERO_CAPTAIN_LEVEL:
+		return "Reach level %d first." % Balance.HERO_CAPTAIN_LEVEL
+	if relation(lord_id) < Balance.VASSAL_RELATION:
+		return "They need to like you more (relation %d+)." % Balance.VASSAL_RELATION
+	return ""
+
+
+func vassal_pay() -> int:
+	return 20 + int(hero["level"]) * 3
+
+
+## Join a kingdom for good: a daily stipend, their wars become yours, their lords become friends.
+func swear_loyalty(lord_id: String) -> bool:
+	if not can_swear(lord_id):
+		return false
+	var f: String = get_lord(lord_id)["faction"]
+	if merc["faction"] != "":
+		end_contract()
+	vassal = f
+	for l in lords:
+		if l["faction"] == f:
+			change_relation(l["id"], 10)
+	_vassal_day(false)
+	world_news.emit("You kneel before %s. You are now a vassal of %s!" % [FactionDefs.get_faction(f)["ruler"], FactionDefs.short_name(f)])
+	changed.emit()
+	return true
+
+
+func renounce() -> void:
+	if vassal == "":
+		return
+	for l in lords:
+		if l["faction"] == vassal:
+			change_relation(l["id"], -25)
+	world_news.emit("You leave the service of %s." % FactionDefs.short_name(vassal))
+	vassal = ""
+	changed.emit()
+
+
+func _vassal_day(pay := true) -> void:
+	if vassal == "":
+		return
+	if pay:
+		gold += vassal_pay()
+	for f in FactionDefs.FACTIONS:
+		if f != vassal:
+			war[f] = factions_at_war(vassal, f)
+	war[vassal] = false
 
 
 # ------------------------------------------------------------------ notice board quests
@@ -1317,7 +1382,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "quest": quest.duplicate(), "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "vassal": vassal, "quest": quest.duplicate(), "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -1384,6 +1449,7 @@ func from_data(d: Dictionary) -> void:
 			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0)),
 			"target": str(sl.get("target", "")) if WorldDefs.get_settlement(str(sl.get("target", ""))).size() > 0 else "", "siege_until": float(sl.get("siege_until", 0.0))})
 	food = clampf(float(d.get("food", Balance.START_FOOD)), 0.0, 30.0)
+	vassal = str(d.get("vassal", "")) if FactionDefs.FACTIONS.has(str(d.get("vassal", ""))) else ""
 	quest = {}
 	var qd = d.get("quest", {})
 	if qd is Dictionary and qd.has("kind") and qd.has("need") and qd.has("reward") and not WorldDefs.get_settlement(str(qd.get("town", ""))).is_empty():
