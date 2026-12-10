@@ -22,7 +22,8 @@ var last_spawn_day := 0.0
 var stats := {"battles_won": 0, "battles_lost": 0, "bandits_defeated": 0}
 
 # Settings (saved too)
-var battle_size := Balance.DEFAULT_BATTLE_SIZE
+var battle_size := Balance.DEFAULT_BATTLE_SIZE   # 0 = Auto
+var auto_cap := 60                                # learned from real frame rates
 var fast_graphics := true
 
 # Transient
@@ -34,7 +35,9 @@ var game_started := false
 
 func _ready() -> void:
 	rng.randomize()
-	fast_graphics = OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
+	var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
+	fast_graphics = phone
+	auto_cap = 50 if phone else 120
 
 
 func new_game() -> void:
@@ -54,6 +57,7 @@ func new_game() -> void:
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	encounter_grace = Balance.ENCOUNTER_GRACE
+	pending_battle = {}
 	game_started = true
 	changed.emit()
 
@@ -178,8 +182,33 @@ func start_battle(bandit_id: int) -> void:
 	scene_requested.emit("battle")
 
 
+func effective_battle_size() -> int:
+	return auto_cap if battle_size == 0 else battle_size
+
+
+func battle_size_label() -> String:
+	return "Auto (%d per side now)" % auto_cap if battle_size == 0 else "%d vs %d" % [battle_size, battle_size]
+
+
+## Auto battle size: grow when battles run smoothly, shrink when they stutter.
+func report_battle_fps(avg_fps: float, soldiers_on_field: int) -> void:
+	if avg_fps <= 0.0 or soldiers_on_field < auto_cap * 0.8:
+		return
+	if avg_fps < 40.0:
+		auto_cap = maxi(Balance.AUTO_MIN, int(auto_cap * 0.75))
+	elif avg_fps > 56.0:
+		auto_cap = mini(Balance.AUTO_MAX, int(auto_cap * 1.25))
+
+
+func start_skirmish(size: int) -> void:
+	pending_battle = {"skirmish": true, "size": size}
+	scene_requested.emit("battle")
+
+
 ## Battle config for the Battle scene, built from current state.
 func make_battle_config() -> Dictionary:
+	if pending_battle.get("skirmish", false):
+		return _skirmish_config(int(pending_battle["size"]))
 	var friendly: Array = []
 	for s in roster.deployment_order():
 		friendly.append({"type": s["type"], "soldier_id": s["id"]})
@@ -187,7 +216,7 @@ func make_battle_config() -> Dictionary:
 	for t in pending_battle.get("enemy", ["bandit", "bandit", "bandit"]):
 		enemy.append({"type": t, "soldier_id": -1})
 	return {
-		"friendly": friendly, "enemy": enemy, "battle_size": battle_size,
+		"friendly": friendly, "enemy": enemy, "battle_size": effective_battle_size(),
 		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "level": hero["level"]},
 	}
 
@@ -265,6 +294,20 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 	return summary
 
 
+func _skirmish_config(n: int) -> Dictionary:
+	var srng := RandomNumberGenerator.new()
+	srng.randomize()
+	var friendly: Array = []
+	for i in n:
+		var r := srng.randf()
+		friendly.append({"type": "swordsman" if r < 0.45 else ("archer" if r < 0.75 else "peasant"), "soldier_id": -1})
+	var enemy: Array = []
+	for t in Balance.bandit_composition(int(n * 1.3), srng):
+		enemy.append({"type": t, "soldier_id": -1})
+	return {"friendly": friendly, "enemy": enemy, "battle_size": n * 2, "skirmish": true,
+		"hero": {"hp": 400, "damage": 24, "level": 5}}
+
+
 # ---------------------------------------------------------------- save / load
 
 func to_data() -> Dictionary:
@@ -277,7 +320,7 @@ func to_data() -> Dictionary:
 		"roster": roster.to_data(), "party_pos": [party_pos.x, party_pos.y],
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
-		"stats": stats.duplicate(), "battle_size": battle_size, "fast_graphics": fast_graphics,
+		"stats": stats.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -307,6 +350,7 @@ func from_data(d: Dictionary) -> void:
 		"bandits_defeated": int(st.get("bandits_defeated", 0))}
 	battle_size = int(d.get("battle_size", Balance.DEFAULT_BATTLE_SIZE))
 	fast_graphics = bool(d.get("fast_graphics", fast_graphics))
+	auto_cap = int(d.get("auto_cap", auto_cap))
 	pending_battle = {}
 	encounter_grace = Balance.ENCOUNTER_GRACE
 	game_started = true

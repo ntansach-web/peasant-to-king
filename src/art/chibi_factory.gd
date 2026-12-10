@@ -114,3 +114,78 @@ static func _add_weapon(arm: Node3D, weapon: String) -> void:
 		"axe":
 			Palette.part(arm, Palette.cyl(0.03, 0.03, 0.8), Palette.WOOD, Vector3(0, 0.35, -0.05))
 			Palette.part(arm, Palette.box(Vector3(0.28, 0.22, 0.04)), Palette.STEEL, Vector3(0.1, 0.65, -0.05))
+
+
+# ------------------------------------------------------------------ crowd meshes
+
+static var _crowd_cache := {}
+static var _crowd_mat: StandardMaterial3D
+
+
+## Merges a chibi into two vertex-coloured meshes, [body, arm], so a whole
+## army of one troop type draws in two batched draw calls.
+static func crowd_meshes(type: String, team: int) -> Array:
+	var key := "%s|%d" % [type, team]
+	if _crowd_cache.has(key):
+		return _crowd_cache[key]
+	var model := build(type, team)
+	var body: Node3D = model.get_node("Body")
+	var arm: Node3D = body.get_node("Arm")
+	var shadow: Node = model.get_node("Shadow")
+	var res := [_merge(model, [arm, shadow]), _merge(arm, [])]
+	model.free()
+	_crowd_cache[key] = res
+	return res
+
+
+static func crowd_material() -> StandardMaterial3D:
+	if _crowd_mat == null:
+		_crowd_mat = StandardMaterial3D.new()
+		_crowd_mat.vertex_color_use_as_albedo = true
+		_crowd_mat.vertex_color_is_srgb = true
+		_crowd_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		_crowd_mat.roughness = 0.9
+	return _crowd_mat
+
+
+static func _merge(root: Node3D, exclude: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	_collect(root, root, Transform3D.IDENTITY, exclude, verts, normals, colors, indices)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+
+static func _collect(root: Node3D, n: Node, xf: Transform3D, exclude: Array, verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array) -> void:
+	for c in n.get_children():
+		if c in exclude or not c is Node3D:
+			continue
+		var cxf: Transform3D = xf * c.transform
+		if c is MeshInstance3D and c.mesh:
+			var a: Array = c.mesh.surface_get_arrays(0)
+			var col: Color = c.material_override.albedo_color if c.material_override else Color.WHITE
+			col.a = 1.0
+			var base := verts.size()
+			var nb := cxf.basis.inverse().transposed()
+			for v in a[Mesh.ARRAY_VERTEX]:
+				verts.append(cxf * v)
+				colors.append(col)
+			for nn in a[Mesh.ARRAY_NORMAL]:
+				normals.append((nb * nn).normalized())
+			var idx = a[Mesh.ARRAY_INDEX]
+			if idx == null or idx.is_empty():
+				for i in a[Mesh.ARRAY_VERTEX].size():
+					indices.append(base + i)
+			else:
+				for i in idx:
+					indices.append(base + i)
+		_collect(root, c, cxf, exclude, verts, normals, colors, indices)

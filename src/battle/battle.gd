@@ -9,7 +9,7 @@ extends Node3D
 
 signal battle_ended(result: Dictionary)
 
-const FIELD := Vector2(24.0, 16.0)        # half extents (x, z)
+const BASE_FIELD := Vector2(24.0, 16.0)   # half extents (x, z) for 10 a side
 const ORDERS := ["charge", "follow", "defend", "retreat"]
 const ORDER_NAMES := {"charge": "Charge!", "follow": "Follow me", "defend": "Hold here", "retreat": "Fall back"}
 
@@ -39,6 +39,9 @@ var deployed: Array = []
 var fallen: Array = []
 var kills := {}
 var cap := 10
+var field := BASE_FIELD
+var crowd: CrowdRenderer
+var fps_samples: Array = []
 var rng := RandomNumberGenerator.new()
 var cam: Camera3D
 var hud: BattleHUD
@@ -55,20 +58,27 @@ func _ready() -> void:
 		cfg = GameState.make_battle_config()
 	rng.seed = cfg.get("seed", randi())
 	cap = cfg.get("battle_size", 10)
+	var on_field := mini(cap, maxi(cfg.get("friendly", []).size(), cfg.get("enemy", []).size()))
+	var grow := clampf(sqrt(float(on_field) / 10.0), 1.0, 3.2)
+	field = BASE_FIELD * grow
 	_build_scenery()
+	crowd = CrowdRenderer.new()
+	crowd.battle = self
+	add_child(crowd)
 	_spawn_armies()
 	cam = Camera3D.new()
 	cam.fov = 42.0
-	cam.far = 200.0
+	cam.far = 400.0
 	add_child(cam)
 	_cam_focus = hero.position if hero else Vector3.ZERO
+	cam_zoom = clampf(0.85 + field.x / BASE_FIELD.x * 0.2, 1.0, 1.5)
 	_update_camera(1.0)
 	cam.make_current()
 	if not cfg.get("no_hud", false):
 		hud = BattleHUD.new()
 		hud.battle = self
 		add_child(hud)
-		announce("Bandits ahead! Fight!")
+		announce("Bandits ahead! Fight!" if not cfg.get("skirmish", false) else "%d vs %d! Fight!" % [team_count(0), team_count(1)])
 
 
 func _process(delta: float) -> void:
@@ -76,78 +86,85 @@ func _process(delta: float) -> void:
 		return
 	step(minf(delta, 0.05))
 	_update_camera(delta)
+	crowd.update_all(delta, cam)
+	if elapsed > 2.0 and fps_samples.size() < 600:
+		fps_samples.append(Engine.get_frames_per_second())
 
 
 # ------------------------------------------------------------------ setup
 
 func _build_scenery() -> void:
 	WorldArt.add_environment(self, Color(0.62, 0.82, 0.96))
-	WorldArt.ground(self, Vector2(120, 90), Palette.GRASS)
-	var deco := RandomNumberGenerator.new()
-	deco.seed = cfg.get("seed", 1)
-	for i in 14:
-		var p := Vector3(deco.randf_range(-FIELD.x, FIELD.x), 0.01, deco.randf_range(-FIELD.y, FIELD.y))
-		Palette.part(self, Palette.cyl(1.0, 1.0, 0.01, 10), Palette.GRASS_DARK, p, Vector3(deco.randf_range(1, 3), 1, deco.randf_range(1, 2)))
-	for i in 40:
-		var p := Vector3(deco.randf_range(-FIELD.x, FIELD.x), 0.12, deco.randf_range(-FIELD.y, FIELD.y))
-		var col: Color = [Color(1, 0.9, 0.3), Color(1, 0.6, 0.8), Color.WHITE][i % 3]
-		Palette.part(self, Palette.sphere(0.1), col, p, Vector3.ONE, Vector3.ZERO, true)
-	var trees: Array = []
-	for i in 90:
-		var side := i % 4
-		var p := Vector3.ZERO
-		match side:
-			0: p = Vector3(deco.randf_range(-36, 36), 0, -FIELD.y - deco.randf_range(3, 12))
-			1: p = Vector3(deco.randf_range(-36, 36), 0, FIELD.y + deco.randf_range(5, 14))
-			2: p = Vector3(-FIELD.x - deco.randf_range(3, 10), 0, deco.randf_range(-26, 26))
-			3: p = Vector3(FIELD.x + deco.randf_range(3, 10), 0, deco.randf_range(-26, 26))
-		trees.append(p)
-	WorldArt.forest(self, trees)
-	for i in 6:
-		var p := Vector3(deco.randf_range(-FIELD.x, FIELD.x), 0.2, deco.randf_range(-FIELD.y * 0.6, FIELD.y * 0.6))
-		Palette.part(self, Palette.sphere(0.5), Color(0.6, 0.6, 0.62), p, Vector3(1.2, 0.6, 1))
+	WorldArt.ground(self, field * 2.0 + Vector2(90, 70), Palette.GRASS)
+	WorldArt.meadow(self, field, cfg.get("seed", 1))
 
 
 func _spawn_armies() -> void:
 	var hero_cfg = cfg.get("hero", null)
 	if hero_cfg != null:
-		hero = _spawn("hero", 0, -1, Vector3(0, 0, FIELD.y - 6), hero_cfg)
+		hero = _spawn("hero", 0, -1, Vector3(0, 0, _start_z()), hero_cfg)
+		hero.make_node(self)
 		defend_anchor = hero.position
 	var friends: Array = cfg.get("friendly", [])
 	for i in friends.size():
 		if i < cap:
-			var u := _spawn(friends[i]["type"], 0, friends[i].get("soldier_id", -1), _formation_pos(0, i), {})
-			u.slot_offset = _slot_offset(i)
+			_spawn(friends[i]["type"], 0, friends[i].get("soldier_id", -1), Vector3.ZERO, {})
 		else:
 			reserves[0].append(friends[i])
+	assign_slots(0)
+	var anchor0 := Vector3(0, 0, _start_z())
+	for u in units:
+		if u.team == 0 and not u.is_hero:
+			u.position = anchor0 + u.slot_offset
 	var foes: Array = cfg.get("enemy", [])
 	enemy_total = foes.size()
 	for i in foes.size():
 		if i < cap:
-			_spawn(foes[i]["type"], 1, -1, _formation_pos(1, i), {})
+			_spawn(foes[i]["type"], 1, -1, Vector3.ZERO, {})
 		else:
 			reserves[1].append(foes[i])
+	assign_slots(1)
+	var anchor1 := Vector3(0, 0, -_start_z() + 1.0)
+	for u in units:
+		if u.team == 1:
+			u.position = anchor1 + Vector3(-u.slot_offset.x, 0, -u.slot_offset.z) + Vector3(rng.randf_range(-0.15, 0.15), 0, rng.randf_range(-0.15, 0.15))
+			u.rotation.y = PI
 
 
-func _formation_pos(team: int, i: int) -> Vector3:
-	var row := i / 5
-	var col := i % 5
-	var x := (col - 2) * 1.7 + rng.randf_range(-0.2, 0.2)
-	if team == 0:
-		return Vector3(x, 0, FIELD.y - 4.0 + row * 1.6)
-	return Vector3(x, 0, -FIELD.y + 4.0 - row * 1.6 + 2.0 * (row % 2))
+const SLOT_GAP := 0.95
 
 
-func _slot_offset(i: int) -> Vector3:
-	var row := i / 5
-	var col := i % 5
-	return Vector3((col - 2) * 1.6, 0, 2.2 + row * 1.6)
+## Armies start a short march apart, even on big fields.
+func _start_z() -> float:
+	return minf(field.y - 6.0, 13.0)
+
+
+## Arranges a team into neat blocks: infantry in front, archers behind.
+## slot_offset is relative to the hero (follow) or anchor (hold), facing -Z.
+func assign_slots(team: int) -> void:
+	var inf: Array = []
+	var arc: Array = []
+	for u in units:
+		if u.team == team and u.is_active() and not u.is_hero:
+			(arc if u.ranged else inf).append(u)
+	var z := 1.8
+	for list in [inf, arc]:
+		if list.is_empty():
+			continue
+		var cols := clampi(int(ceil(sqrt(list.size() * 2.0))), 4, 18)
+		cols = mini(cols, list.size())
+		var rows := int(ceil(float(list.size()) / cols))
+		for i in list.size():
+			var r: int = i / cols
+			var c: int = i % cols
+			var in_row: int = cols if r < rows - 1 else list.size() - r * cols
+			list[i].slot_offset = Vector3((c - (in_row - 1) / 2.0) * SLOT_GAP, 0, z + r * SLOT_GAP)
+		z += rows * SLOT_GAP + 1.0
 
 
 func _spawn(type: String, team: int, soldier_id: int, pos: Vector3, stats: Dictionary) -> BattleUnit:
 	var u := BattleUnit.new()
 	u.position = pos
-	add_child(u)
 	u.setup(type, team, stats)
 	u.soldier_id = soldier_id
 	u.rotation.y = 0.0 if team == 0 else PI
@@ -169,7 +186,7 @@ static func group_of(u: BattleUnit) -> String:
 func set_mode(m: String) -> void:
 	mode = m
 	_free_focus = _cam_focus
-	cam_zoom = 1.0 if m == "hero" else 1.6
+	cam_zoom = clampf(0.85 + field.x / BASE_FIELD.x * 0.2, 1.0, 1.5) if m == "hero" else clampf(1.4 * field.x / BASE_FIELD.x, 1.6, 3.5)
 	if hud:
 		hud.refresh_mode()
 	announce({"hero": "Hero mode: you fight!", "commander": "Commander mode: lead your army", "spectator": "Spectator mode: enjoy the view"}[m])
@@ -201,6 +218,15 @@ func flee() -> void:
 	_finish("fled")
 
 
+func average_fps() -> float:
+	if fps_samples.is_empty():
+		return 0.0
+	var s := 0.0
+	for f in fps_samples:
+		s += f
+	return s / fps_samples.size()
+
+
 # ------------------------------------------------------------------ simulation
 
 func step(delta: float) -> void:
@@ -212,6 +238,7 @@ func step(delta: float) -> void:
 	for u in units:
 		if u.is_active():
 			(friends if u.team == 0 else foes).append(u)
+	_grids = [_build_grid(friends), _build_grid(foes)]
 	for u in friends:
 		_think(u, delta, foes)
 	for u in foes:
@@ -221,9 +248,9 @@ func step(delta: float) -> void:
 		u.position += u.velocity * delta
 	_separate(active)
 	for u in active:
-		u.position.x = clampf(u.position.x, -FIELD.x, FIELD.x)
-		u.position.z = clampf(u.position.z, -FIELD.y - (3.0 if u.routing else 0.0), FIELD.y)
-		if u.routing and u.position.z <= -FIELD.y - 2.5:
+		u.position.x = clampf(u.position.x, -field.x, field.x)
+		u.position.z = clampf(u.position.z, -field.y - (3.0 if u.routing else 0.0), field.y)
+		if u.routing and u.position.z <= -field.y - 2.5:
 			u.fled = true
 			u.visible = false
 	for u in units:
@@ -260,7 +287,7 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 	var mode := "charge"
 	if u.team == 0 and not u.is_hero:
 		mode = orders[group_of(u)]
-		if mode == "follow" and (hero == null or not hero.is_active()):
+		if (mode == "follow" or mode == "guard") and (hero == null or not hero.is_active()):
 			mode = "charge"
 	elif u.is_hero and not autopilot:
 		mode = "guard"
@@ -276,7 +303,7 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 			goal = defend_anchor + u.slot_offset
 			engage = u.attack_range if u.ranged else 4.5
 		"retreat":
-			goal = Vector3(clampf(u.position.x, -FIELD.x, FIELD.x), 0, FIELD.y - 0.5 - u.slot_offset.z * 0.3)
+			goal = Vector3(clampf(u.position.x, -field.x, field.x), 0, field.y - 0.5 - u.slot_offset.z * 0.3)
 			engage = 1.2 if not u.ranged else 0.0
 	u.retarget_timer -= delta
 	if u.retarget_timer <= 0.0 or u.target == null or not u.target.is_active():
@@ -300,7 +327,7 @@ func _think(u: BattleUnit, delta: float, enemies: Array) -> void:
 				_attack(u, u.target)
 			return
 	# no target: go to formation goal
-	if mode == "charge" or mode == "guard":
+	if mode == "charge" or (mode == "guard" and u.is_hero):
 		u.velocity = Vector3.ZERO
 		return
 	var g := goal - u.position
@@ -327,7 +354,56 @@ func _player_input() -> Vector2:
 	return v.limit_length(1.0)
 
 
+const GRID_CELL := 4.0
+var _grids: Array = [{}, {}]
+
+
+func _build_grid(list: Array) -> Dictionary:
+	var g := {}
+	for u in list:
+		var key := Vector2i(floori(u.position.x / GRID_CELL), floori(u.position.z / GRID_CELL))
+		if g.has(key):
+			g[key].append(u)
+		else:
+			g[key] = [u]
+	return g
+
+
+## Nearest active enemy. Big armies search a grid ring by ring instead of
+## checking every enemy, which keeps hundreds of soldiers cheap.
 func _nearest(u: BattleUnit, list: Array, max_d: float) -> BattleUnit:
+	if list.size() <= 24:
+		return _nearest_linear(u, list, max_d)
+	var g: Dictionary = _grids[1 - u.team]
+	var cx := floori(u.position.x / GRID_CELL)
+	var cz := floori(u.position.z / GRID_CELL)
+	var best: BattleUnit = null
+	var best_d := max_d * max_d
+	var reach := minf(max_d, 20.0)
+	var max_ring := int(ceil(reach / GRID_CELL))
+	for r in max_ring + 1:
+		if best != null and (r - 1) * GRID_CELL > sqrt(best_d):
+			break
+		for dx in range(-r, r + 1):
+			for dz in range(-r, r + 1):
+				if absi(dx) != r and absi(dz) != r:
+					continue
+				var cell = g.get(Vector2i(cx + dx, cz + dz))
+				if cell == null:
+					continue
+				for e in cell:
+					if not e.is_active():
+						continue
+					var d: float = u.position.distance_squared_to(e.position)
+					if d < best_d:
+						best_d = d
+						best = e
+	if best == null and max_d > reach:
+		return _nearest_linear(u, list, max_d)
+	return best
+
+
+func _nearest_linear(u: BattleUnit, list: Array, max_d: float) -> BattleUnit:
 	var best: BattleUnit = null
 	var best_d := max_d * max_d
 	for e in list:
@@ -346,12 +422,15 @@ func _attack(u: BattleUnit, t: BattleUnit) -> void:
 	var dmg := maxf(1.0, roundf(u.damage * rng.randf_range(0.85, 1.15) - t.armor))
 	if u.ranged:
 		var p := Projectile.new()
-		add_child(p)
 		var dist := u.position.distance_to(t.position)
 		var miss := rng.randf() < 0.15 + 0.15 * dist / u.attack_range
 		p.setup(u, t, dmg, miss, u.type == "archer")
 		projectiles.append(p)
 	else:
+		if crowd:
+			var yaw := atan2(-(t.position.x - u.position.x), -(t.position.z - u.position.z))
+			var col := Color(1, 0.95, 0.7) if u.is_hero else (Color(0.75, 0.9, 1.0) if u.team == 0 else Color(1, 0.7, 0.6))
+			crowd.add_slash(u.position + Vector3(0, 0.55 * u.scale, 0), yaw, col)
 		_hit(u, t, dmg)
 
 
@@ -359,6 +438,14 @@ func _hit(attacker: BattleUnit, t: BattleUnit, dmg: float) -> void:
 	if not t.is_active():
 		return
 	var killed := t.take_damage(dmg)
+	if crowd:
+		var big := attacker != null and attacker.is_hero
+		crowd.add_sparks(t.position + Vector3(0, 0.6 * t.scale, 0), 6 if big else 3, Color(1, 0.9, 0.35) if t.team == 1 else Color(1, 0.5, 0.4))
+	if attacker:
+		var away := t.position - attacker.position
+		away.y = 0
+		if away.length() > 0.01:
+			t.position += away.normalized() * (0.45 if attacker.is_hero else 0.18) / t.scale
 	if (attacker and attacker.is_hero) or t.is_hero:
 		popup(t.position + Vector3(0, 2.0, 0), str(int(dmg)), Color(1, 0.9, 0.3) if t.team == 1 else Color(1, 0.4, 0.4))
 	if killed:
@@ -383,29 +470,49 @@ func _on_killed(t: BattleUnit, killer: BattleUnit) -> void:
 		fallen.append(t.soldier_id)
 
 
+## Pushes overlapping units apart using a spatial grid (fast with hundreds).
 func _separate(active: Array) -> void:
+	var grid := {}
 	var n := active.size()
-	const R := 0.85
+	var cells := PackedInt32Array()
+	cells.resize(n)
+	for i in n:
+		var u: BattleUnit = active[i]
+		var key := (int(floor(u.position.x)) + 4096) * 8192 + int(floor(u.position.z)) + 4096
+		cells[i] = key
+		if grid.has(key):
+			grid[key].append(i)
+		else:
+			grid[key] = [i]
 	for i in n:
 		var a: BattleUnit = active[i]
-		for j in range(i + 1, n):
-			var b: BattleUnit = active[j]
-			var dx := b.position.x - a.position.x
-			var dz := b.position.z - a.position.z
-			var l2 := dx * dx + dz * dz
-			if l2 < R * R:
-				var l := sqrt(l2)
-				if l < 0.001:
-					dx = rng.randf_range(-1, 1)
-					dz = rng.randf_range(-1, 1)
-					l = sqrt(dx * dx + dz * dz)
-				var push := (R - l) * 0.5 / l
-				var wa := 0.25 if a.is_hero else 1.0
-				var wb := 0.25 if b.is_hero else 1.0
-				a.position.x -= dx * push * wa
-				a.position.z -= dz * push * wa
-				b.position.x += dx * push * wb
-				b.position.z += dz * push * wb
+		var key := cells[i]
+		for dx in [-8192, 0, 8192]:
+			for dz in [-1, 0, 1]:
+				var list = grid.get(key + dx + dz)
+				if list == null:
+					continue
+				for j in list:
+					if j <= i:
+						continue
+					var b: BattleUnit = active[j]
+					var R := a.radius + b.radius
+					var ddx := b.position.x - a.position.x
+					var ddz := b.position.z - a.position.z
+					var l2 := ddx * ddx + ddz * ddz
+					if l2 < R * R:
+						var l := sqrt(l2)
+						if l < 0.001:
+							ddx = rng.randf_range(-1, 1)
+							ddz = rng.randf_range(-1, 1)
+							l = sqrt(ddx * ddx + ddz * ddz)
+						var push := (R - l) * 0.5 / l
+						var wa := 0.25 if a.is_hero else 1.0
+						var wb := 0.25 if b.is_hero else 1.0
+						a.position.x -= ddx * push * wa
+						a.position.z -= ddz * push * wa
+						b.position.x += ddx * push * wb
+						b.position.z += ddz * push * wb
 
 
 func _step_projectiles(delta: float) -> void:
@@ -413,17 +520,16 @@ func _step_projectiles(delta: float) -> void:
 		var p: Projectile = projectiles[i]
 		if p.step(delta):
 			if not p.miss and p.target and p.target.is_active():
-				_hit(p.shooter if is_instance_valid(p.shooter) else null, p.target, p.damage)
+				_hit(p.shooter, p.target, p.damage)
 			projectiles.remove_at(i)
-			p.queue_free()
 
 
 func _cleanup() -> void:
 	for i in range(units.size() - 1, -1, -1):
 		var u: BattleUnit = units[i]
-		if (not u.alive and u.death_time() > 6.0) or u.fled:
+		if (not u.alive and u.death_time() > 4.0) or u.fled:
 			units.remove_at(i)
-			u.queue_free()
+			u.free_node()
 
 
 func _reinforce() -> void:
@@ -436,13 +542,13 @@ func _reinforce() -> void:
 				active += 1
 		while active < cap and not reserves[team].is_empty():
 			var r: Dictionary = reserves[team].pop_front()
-			var x := rng.randf_range(-8, 8)
-			var pos := Vector3(x, 0, FIELD.y - 0.5) if team == 0 else Vector3(x, 0, -FIELD.y + 0.5)
-			var u := _spawn(r["type"], team, r.get("soldier_id", -1), pos, {})
-			u.slot_offset = _slot_offset(deployed.size() % cap)
+			var x := rng.randf_range(-field.x * 0.4, field.x * 0.4)
+			var pos := Vector3(x, 0, field.y - 0.5) if team == 0 else Vector3(x, 0, -field.y + 0.5)
+			_spawn(r["type"], team, r.get("soldier_id", -1), pos, {})
 			active += 1
 			if team == 0:
 				announce("Reinforcements arrive!")
+		assign_slots(team)
 
 
 func _check_morale() -> void:
@@ -471,7 +577,7 @@ func _check_end() -> void:
 			continue
 		if u.team == 0:
 			friends_alive += 1
-			if u.position.z < FIELD.y - 2.0:
+			if u.position.z < field.y - 2.0:
 				all_friends_at_edge = false
 		elif not u.routing:
 			foes_fighting += 1
@@ -525,8 +631,8 @@ func _update_camera(delta: float) -> void:
 	if mode != "hero":
 		var mv := _player_input()
 		_free_focus += Vector3(mv.x, 0, mv.y) * 14.0 * cam_zoom * delta
-		_free_focus.x = clampf(_free_focus.x, -FIELD.x, FIELD.x)
-		_free_focus.z = clampf(_free_focus.z, -FIELD.y, FIELD.y)
+		_free_focus.x = clampf(_free_focus.x, -field.x, field.x)
+		_free_focus.z = clampf(_free_focus.z, -field.y, field.y)
 		focus = _free_focus
 	elif hero and hero.is_active():
 		focus = hero.position

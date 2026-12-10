@@ -54,6 +54,18 @@ func _ready() -> void:
 		await _wait(10)
 	await _wait(10)
 	await _shot("09_result")
+	GameState.start_skirmish(150)
+	await _wait(10)
+	var sb: Battle = main.current
+	sb.autopilot = true
+	await _wait(90)
+	await _shot("10_sandbox_150")
+	sb.set_mode("spectator")
+	await _wait(60)
+	await _shot("11_sandbox_spectator")
+	sb.set_mode("hero")
+	await _wait(150)
+	await _shot("12_sandbox_hero_close")
 	get_tree().quit()
 
 

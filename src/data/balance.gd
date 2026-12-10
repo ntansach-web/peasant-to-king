@@ -19,7 +19,10 @@ const BRIBE_COST := 20
 
 # Battles
 const DEFAULT_BATTLE_SIZE := 10      # max soldiers per side on the field at once
-const BATTLE_SIZES := [10, 15, 20, 30]
+const BATTLE_SIZES := [0, 10, 20, 40, 80, 150]   # 0 = Auto (adapts to your phone)
+const AUTO_MIN := 20
+const AUTO_MAX := 200
+const SKIRMISH_SIZES := [25, 50, 100, 150, 200]
 const XP_PER_BATTLE := 12
 const XP_PER_KILL := 6
 const GOLD_PER_BANDIT := 6
@@ -41,8 +44,8 @@ static func hero_xp_to_next(level: int) -> int:
 
 ## Bandit parties grow as days pass, so armies get bigger over time.
 static func bandit_party_size(day: float, rng: RandomNumberGenerator) -> int:
-	var base := 4.0 + day * 0.45
-	return clampi(int(round(base + rng.randf_range(-1.5, 2.5))), 3, 40)
+	var base := 4.0 + day * 0.6
+	return clampi(int(round(base * rng.randf_range(0.8, 1.25))), 3, 100)
 
 
 static func bandit_composition(size: int, rng: RandomNumberGenerator) -> Array:

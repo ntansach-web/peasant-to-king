@@ -116,35 +116,124 @@ static func hideout(parent: Node3D, pos: Vector3) -> void:
 	Palette.part(n, Palette.sphere(0.3), Color(1.0, 0.55, 0.15), Vector3(1.0, 0.35, -1.6), Vector3.ONE, Vector3.ZERO, true)
 
 
-## Scatters trees with two MultiMeshes (trunk + crown): thousands cost one draw call each.
+## Scatters round, bushy cartoon trees: a trunk plus a cloud of 3 leafy
+## balls, all in two MultiMeshes (two draw calls for the whole forest).
 static func forest(parent: Node3D, points: Array) -> void:
 	var trunk := MultiMesh.new()
 	trunk.transform_format = MultiMesh.TRANSFORM_3D
-	trunk.mesh = Palette.cyl(0.15, 0.2, 0.8, 6)
+	trunk.mesh = Palette.cyl(0.16, 0.24, 1.0, 6)
 	trunk.instance_count = points.size()
 	var crown := MultiMesh.new()
 	crown.transform_format = MultiMesh.TRANSFORM_3D
 	crown.use_colors = true
-	crown.mesh = Palette.sphere(0.85)
-	crown.instance_count = points.size()
+	crown.mesh = Palette.sphere(0.8)
+	crown.instance_count = points.size() * 3
+	var blobs := [Vector3(0, 1.75, 0), Vector3(-0.5, 1.35, 0.2), Vector3(0.5, 1.4, -0.15)]
+	var blob_scale := [1.0, 0.72, 0.68]
 	for i in points.size():
 		var p: Vector3 = points[i]
-		var s: float = 0.8 + fmod(abs(p.x * 13.7 + p.z * 7.3), 0.6)
-		trunk.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * s), p + Vector3(0, 0.4 * s, 0)))
-		crown.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s * 1.15, s)), p + Vector3(0, 1.3 * s, 0)))
-		var g := 0.55 + fmod(abs(p.x * 3.1 + p.z * 5.7), 0.2)
-		crown.set_instance_color(i, Color(0.25, g, 0.25))
+		var s: float = 0.85 + fmod(absf(p.x * 13.7 + p.z * 7.3), 0.6)
+		var rot := fmod(absf(p.x * 1.3 + p.z * 2.1), TAU)
+		trunk.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * s), p + Vector3(0, 0.5 * s, 0)))
+		var g := 0.5 + fmod(absf(p.x * 3.1 + p.z * 5.7), 0.2)
+		for k in 3:
+			var off: Vector3 = Basis(Vector3.UP, rot) * blobs[k] * s
+			var bs: float = blob_scale[k] * s
+			crown.set_instance_transform(i * 3 + k, Transform3D(Basis().scaled(Vector3(bs, bs * 0.9, bs)), p + off))
+			crown.set_instance_color(i * 3 + k, Color(0.30 + k * 0.03, g + k * 0.05, 0.22))
 	var ti := MultiMeshInstance3D.new()
 	ti.multimesh = trunk
 	ti.material_override = Palette.mat(Palette.WOOD)
 	parent.add_child(ti)
 	var ci := MultiMeshInstance3D.new()
 	ci.multimesh = crown
+	ci.material_override = _vc_mat()
+	parent.add_child(ci)
+
+
+static func _vc_mat() -> StandardMaterial3D:
 	var cm := StandardMaterial3D.new()
 	cm.vertex_color_use_as_albedo = true
 	cm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-	ci.material_override = cm
-	parent.add_child(ci)
+	cm.roughness = 1.0
+	return cm
+
+
+static func _scatter(parent: Node3D, mesh: Mesh, items: Array, mat: Material) -> void:
+	# items: [[Transform3D, Color], ...]
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = items.size()
+	for i in items.size():
+		mm.set_instance_transform(i, items[i][0])
+		mm.set_instance_color(i, items[i][1])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+## A bright painterly meadow for battles: colour patches, dirt paths,
+## grass tufts, flowers, bushes, rocks and a ring of round trees.
+static func meadow(parent: Node3D, half: Vector2, seed_val: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var area := half.x * half.y
+	var flat := Palette.cyl(1.0, 1.0, 0.01, 12)
+	var patches: Array = []
+	for i in int(area / 25.0):
+		var p := Vector3(rng.randf_range(-half.x - 6, half.x + 6), 0.005 + i * 0.0001, rng.randf_range(-half.y - 6, half.y + 6))
+		var c := Palette.GRASS_DARK if rng.randf() < 0.5 else Color(0.56, 0.82, 0.40)
+		patches.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.5, 4.0), 1, rng.randf_range(1.0, 2.5))), p), c])
+	# winding dirt path across the field
+	var x := rng.randf_range(-half.x * 0.5, half.x * 0.5)
+	var z := -half.y - 4.0
+	while z < half.y + 4.0:
+		x += rng.randf_range(-0.9, 0.9)
+		patches.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.6, 2.4), 1, rng.randf_range(1.2, 1.8))), Vector3(x, 0.012, z)), Color(0.80, 0.66, 0.45)])
+		z += 0.9
+	_scatter(parent, flat, patches, _vc_mat())
+	var tuft := Palette.cyl(0.0, 0.11, 0.22, 5)
+	var tufts: Array = []
+	for i in int(area * 1.2):
+		var p := Vector3(rng.randf_range(-half.x - 4, half.x + 4), 0.14, rng.randf_range(-half.y - 4, half.y + 4))
+		var g := rng.randf_range(0.66, 0.85)
+		var ts := rng.randf_range(0.7, 1.3)
+		tufts.append([Transform3D(Basis().scaled(Vector3(ts * 1.4, ts, ts * 1.4)), p - Vector3(0, 0.04, 0)), Color(0.42, g, 0.30)])
+	_scatter(parent, tuft, tufts, _vc_mat())
+	var flowers: Array = []
+	for i in int(area * 0.15):
+		var p := Vector3(rng.randf_range(-half.x, half.x), 0.1, rng.randf_range(-half.y, half.y))
+		var c: Color = [Color(1, 0.9, 0.3), Color(1, 0.6, 0.8), Color.WHITE, Color(0.7, 0.75, 1.0)][i % 4]
+		flowers.append([Transform3D(Basis(), p), c])
+	_scatter(parent, Palette.sphere(0.09), flowers, _vc_mat())
+	var bushes: Array = []
+	for i in int(area / 30.0):
+		var c := Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y * 0.8, half.y * 0.8))
+		for k in 3:
+			var s := rng.randf_range(0.35, 0.6)
+			bushes.append([Transform3D(Basis().scaled(Vector3(s, s * 0.8, s)), c + Vector3(rng.randf_range(-0.4, 0.4), s * 0.5, rng.randf_range(-0.4, 0.4))), Color(0.45, rng.randf_range(0.7, 0.82), 0.3)])
+	for i in int(area / 60.0):
+		var c := Vector3(rng.randf_range(-half.x, half.x), 0.15, rng.randf_range(-half.y, half.y))
+		bushes.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.5, 0.9), 0.45, rng.randf_range(0.4, 0.7))), c), Color(0.66, 0.66, 0.68)])
+	_scatter(parent, Palette.sphere(0.8), bushes, _vc_mat())
+	var trees: Array = []
+	var n := int((half.x + half.y) * 2.2)
+	for i in n:
+		var p := Vector3.ZERO
+		match i % 4:
+			0: p = Vector3(rng.randf_range(-half.x - 14, half.x + 14), 0, -half.y - rng.randf_range(3, 14))
+			1: p = Vector3(rng.randf_range(-half.x - 14, half.x + 14), 0, half.y + rng.randf_range(5, 16))
+			2: p = Vector3(-half.x - rng.randf_range(3, 12), 0, rng.randf_range(-half.y - 10, half.y + 10))
+			3: p = Vector3(half.x + rng.randf_range(3, 12), 0, rng.randf_range(-half.y - 10, half.y + 10))
+		trees.append(p)
+	# a few lone trees inside the field for character
+	for i in int(area / 150.0):
+		trees.append(Vector3(rng.randf_range(-half.x * 0.9, half.x * 0.9), 0, rng.randf_range(-half.y * 0.5, half.y * 0.5)))
+	forest(parent, trees)
 
 
 static func mountain(parent: Node3D, pos: Vector3, h: float) -> void:

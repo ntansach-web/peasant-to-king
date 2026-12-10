@@ -49,15 +49,16 @@ tests/                   Headless gameplay tests (run in CI before every deploy)
 ### Key design rules
 1. **State lives in `GameState`.** Scenes read it and call its methods. They never save anything themselves. Battle results come back as a plain dictionary (`Battle.make_result()`), and `GameState.apply_battle_result()` turns them into gold, EXP, losses and loot.
 2. **Data-driven.** A new troop type is one entry in `TroopDefs` plus an outfit in `ChibiFactory`. A new town is one entry in `WorldDefs`.
-3. **One loop per battle.** `Battle.step()` runs every unit's AI, movement, separation and projectiles itself. There's no physics engine. That keeps it fast on phones and lets tests run battles headlessly and deterministically.
-4. **Scenes are built in code.** Plain scripts (`CampaignMap.new()`, `Battle.new()`) mean there are no fragile `.tscn` files to merge, and everything can be read and diffed.
-5. **Touch first.** `TouchJoystick` and `TouchButton` work with any finger index. The desktop mouse and keyboard (WASD) still work for testing.
+3. **Crowd rendering.** Ordinary soldiers are plain data objects (`BattleUnit`, a RefCounted). `CrowdRenderer` draws each troop type as two MultiMeshes (body and weapon arm, merged from the chibi parts with vertex colours). Shadows, health bars, arrows, slash arcs and hit sparks are batched the same way. Only the hero gets a full node-based model, so they stand out. A 150 v 150 battle costs about 4.5 ms a frame natively (spatial grids for separation and target search).
+4. **One loop per battle.** `Battle.step()` runs every unit's AI, movement, separation and projectiles itself. There's no physics engine. That keeps it fast on phones and lets tests run battles headlessly and deterministically.
+5. **Scenes are built in code.** Plain scripts (`CampaignMap.new()`, `Battle.new()`) mean there are no fragile `.tscn` files to merge, and everything can be read and diffed.
+6. **Touch first.** `TouchJoystick` and `TouchButton` work with any finger index. The desktop mouse and keyboard (WASD) still work for testing.
 
 ## 3. Gameplay loop (prototype)
 Travel (joystick) → enter a town or village (recruit peasants with gold) → find bandits (they chase you) → battle (you fight in person, and troops fight automatically with Charge / Follow / Hold / Retreat) → victory pays gold and loot, and survivors earn EXP → upgrade peasants to Swordsmen or Archers in Party → save → repeat. Bandit parties grow as the days pass.
 
 ### Army size scaling
-`GameState.battle_size` caps how many soldiers per side are on the field at once (default 10, and Menu offers 15, 20 or 30). Extra troops wait in reserve and march in as others fall, so large armies already work and the cap is just a performance dial for phones.
+`GameState.battle_size` caps how many soldiers per side are on the field at once (default 10; the Menu offers Auto, 10, 20, 40, 80 or 150). **Auto** starts at 50 on phones and 120 on desktops, then grows by 25% after a smooth battle (over 56 fps) and shrinks by 25% after a choppy one (under 40 fps). Extra troops wait in reserve and march in as others fall. Armies form blocks: infantry in front, archers behind. The battlefield grows with army size.
 
 ## 4. Testing
 `godot --headless --path . res://tests/test_runner.tscn` runs about 70 checks: roster rules, recruiting, upgrade costs, save/load round trip, time and respawn, full battle simulations (win, lose, even fight), hero auto-attack, archers, each army order, battle-size cap and reinforcements, bandit routing, results, map chase and encounter, town entry, and switching between title, map, battle and map. The GitHub Actions workflow runs them before every web deploy.

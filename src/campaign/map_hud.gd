@@ -125,7 +125,7 @@ func open_encounter(bandit_id: int) -> void:
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]
 	vb.add_child(UITheme.label("A band of %d Mudfoot Bandits blocks the road, waving clubs and slings." % b["size"], 24))
-	vb.add_child(UITheme.label("Your army: you + %d soldiers. Battles put up to %d per side on the field at once." % [GameState.roster.count(), GameState.battle_size], 22))
+	vb.add_child(UITheme.label("Your army: you + %d soldiers. Up to %d per side fight at once." % [GameState.roster.count(), GameState.effective_battle_size()], 22))
 	var row := HBoxContainer.new()
 	vb.add_child(row)
 	var fight := UITheme.button("Fight!", func():
@@ -160,11 +160,11 @@ func open_menu() -> void:
 	load_btn.disabled = not GameState.has_save()
 	vb.add_child(load_btn)
 	var size_btn := UITheme.button("", func(): pass, UITheme.ACCENT)
-	var update_size := func(): size_btn.text = "Battle size: %d vs %d" % [GameState.battle_size, GameState.battle_size]
+	var update_size := func(): size_btn.text = "Battle size: " + GameState.battle_size_label()
 	update_size.call()
 	size_btn.pressed.connect(func():
 		var sizes: Array = Balance.BATTLE_SIZES
-		GameState.battle_size = sizes[(sizes.find(GameState.battle_size) + 1) % sizes.size()]
+		GameState.battle_size = sizes[(maxi(0, sizes.find(GameState.battle_size)) + 1) % sizes.size()]
 		update_size.call())
 	vb.add_child(size_btn)
 	var gfx_btn := UITheme.button("", func(): pass, UITheme.ACCENT)

@@ -98,7 +98,7 @@ func _ready() -> void:
 	for z in [["+", -0.25], ["-", 0.25]]:
 		var zb := TouchButton.new(z[0], Color(0.45, 0.4, 0.38), Vector2(76, 64))
 		zb.font_size = 30
-		zb.tapped.connect(func(): battle.cam_zoom = clampf(battle.cam_zoom + z[1], 0.8, 2.6))
+		zb.tapped.connect(func(): battle.cam_zoom = clampf(battle.cam_zoom + z[1] * battle.cam_zoom, 0.7, 4.5))
 		_zoom_box.add_child(zb)
 	refresh_orders()
 	refresh_mode()
@@ -160,6 +160,18 @@ func _process(delta: float) -> void:
 	_status.text = "Your army %d   vs   Bandits %d" % [battle.team_count(0), battle.team_count(1)]
 
 
+func _show_skirmish_result(res: Dictionary) -> void:
+	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You left the field"}[res["outcome"]]
+	var m := UITheme.modal(_root, title, 760)
+	var vb: VBoxContainer = m[1]
+	vb.add_child(UITheme.label("Bandits defeated: %d of %d   Time: %ds   Smoothness: %d fps" % [res["enemy_killed"], res["enemy_total"], int(res["duration"]), int(battle.average_fps())], 22))
+	vb.add_child(UITheme.label("Sandbox battles don't change your saved game.", 20, Color(0.45, 0.35, 0.3)))
+	var row := HBoxContainer.new()
+	vb.add_child(row)
+	row.add_child(UITheme.button("Fight again", func(): GameState.start_skirmish(int(GameState.pending_battle.get("size", 50))), UITheme.RED, Vector2(260, 68)))
+	row.add_child(UITheme.button("Title screen", func(): GameState.scene_requested.emit("title"), UITheme.GREEN, Vector2(260, 68)))
+
+
 func _open_pause() -> void:
 	if battle.ended:
 		return
@@ -180,6 +192,10 @@ func _open_pause() -> void:
 
 func show_result(res: Dictionary) -> void:
 	joystick.release()
+	GameState.report_battle_fps(battle.average_fps(), battle.cap)
+	if battle.cfg.get("skirmish", false):
+		_show_skirmish_result(res)
+		return
 	var summary := GameState.apply_battle_result(res)
 	var title: String = {"victory": "Victory!", "defeat": "Defeated...", "fled": "You escaped"}[res["outcome"]]
 	var m := UITheme.modal(_root, title, 820)

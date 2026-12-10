@@ -17,7 +17,8 @@ func _ready() -> void:
 		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
-		"test_bandits_rout", "test_group_orders_and_modes", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
+		"test_big_battle_performance", "test_skirmish_config", "test_auto_battle_size", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -233,7 +234,7 @@ func _freeze_far_enemy(b: Battle) -> void:
 	for e in _enemies(b):
 		e.speed = 0.0
 		e.attack_range = 0.0
-		e.position = Vector3(Battle.FIELD.x, 0, -Battle.FIELD.y)
+		e.position = Vector3(b.field.x, 0, -b.field.y)
 
 
 func _avg_dist(list: Array, p: Vector3) -> float:
@@ -280,7 +281,7 @@ func test_order_retreat() -> void:
 	run(b, 8.0)
 	var ok := true
 	for u in _friends(b):
-		if u.position.z < Battle.FIELD.y - 3.5:
+		if u.position.z < b.field.y - 3.5:
 			ok = false
 	check(ok, "troops fall back to the rear edge on retreat")
 	await finish(b)
@@ -328,6 +329,74 @@ func test_group_orders_and_modes() -> void:
 	b.set_mode("hero")
 	check(b.player_controls_hero(), "hero mode: player steers")
 	await finish(b)
+
+
+func test_formation_blocks() -> void:
+	var b := make_battle(_fill("swordsman", 20) + _fill("archer", 10), ["bandit"], true, 40)
+	_freeze_far_enemy(b)
+	var max_inf := -INF
+	var min_arc := INF
+	for u in _friends(b):
+		if u.ranged:
+			min_arc = minf(min_arc, u.slot_offset.z)
+		else:
+			max_inf = maxf(max_inf, u.slot_offset.z)
+	check(min_arc > max_inf, "archers form up behind the infantry block")
+	b.autopilot = false
+	b.set_order("follow")
+	run(b, 6.0)
+	var err := 0.0
+	for u in _friends(b):
+		err += u.position.distance_to(b.hero.position + u.slot_offset)
+	err /= _friends(b).size()
+	check(err < 1.2, "soldiers settle into their block positions (avg error %.2f)" % err)
+	await finish(b)
+
+
+func test_big_battle_performance() -> void:
+	var b := make_battle(_fill("swordsman", 80) + _fill("archer", 40) + _fill("peasant", 30), Balance.bandit_composition(150, _rng(3)), true, 150)
+	b.crowd.update_all(0.016, b.cam)
+	check(_friends(b).size() == 150 and _enemies(b).size() == 150, "300 soldiers on the field")
+	var frames := 0
+	var t0 := Time.get_ticks_usec()
+	var worst := 0
+	var crowd_us := 0
+	while frames < 600 and not b.ended:
+		var f0 := Time.get_ticks_usec()
+		b.step(1.0 / 30.0)
+		var c0 := Time.get_ticks_usec()
+		b.crowd.update_all(1.0 / 30.0, b.cam)
+		crowd_us += Time.get_ticks_usec() - c0
+		worst = maxi(worst, Time.get_ticks_usec() - f0)
+		frames += 1
+	var avg_ms := (Time.get_ticks_usec() - t0) / 1000.0 / frames
+	print("  150v150: %.2f ms per frame on average (drawing prep %.2f ms, worst %.1f ms) over %d frames, killed %d" % [avg_ms, crowd_us / 1000.0 / frames, worst / 1000.0, frames, b.enemy_killed])
+	check(avg_ms < 12.0, "300-soldier battle logic + drawing prep under 12 ms a frame natively (%.2f)" % avg_ms)
+	run(b, 600)
+	check(b.ended, "the 150v150 battle finishes")
+	await finish(b)
+
+
+func test_skirmish_config() -> void:
+	GameState.pending_battle = {"skirmish": true, "size": 100}
+	var c := GameState.make_battle_config()
+	check(c["friendly"].size() == 100, "sandbox gives you 100 soldiers")
+	check(c["enemy"].size() == 130, "sandbox horde is a bit bigger")
+	check(c.get("skirmish", false), "sandbox flagged so the save is untouched")
+	GameState.pending_battle = {}
+
+
+func test_auto_battle_size() -> void:
+	GameState.battle_size = 0
+	GameState.auto_cap = 60
+	GameState.report_battle_fps(30.0, 60)
+	check(GameState.auto_cap == 45, "auto size shrinks when battles stutter")
+	GameState.report_battle_fps(60.0, 45)
+	check(GameState.auto_cap == 56, "auto size grows when battles are smooth")
+	GameState.report_battle_fps(60.0, 10)
+	check(GameState.auto_cap == 56, "small battles don't change it")
+	check(GameState.effective_battle_size() == 56, "Auto uses the learned size")
+	GameState.battle_size = 10
 
 
 func test_bandits_rout() -> void:

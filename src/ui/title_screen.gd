@@ -61,10 +61,24 @@ func _ready() -> void:
 		box.add_child(UITheme.button("Continue", func():
 			if GameState.load_game():
 				GameState.scene_requested.emit("map"), UITheme.GREEN, Vector2(280, 80)))
+	box.add_child(UITheme.button("Battle sandbox", func(): _open_sandbox(root), UITheme.RED, Vector2(300, 80)))
 	box.add_child(UITheme.button("New game", func():
 		GameState.new_game()
 		GameState.save_game()
 		GameState.scene_requested.emit("map"), UITheme.ACCENT, Vector2(280, 80)))
+
+
+func _open_sandbox(root: Control) -> void:
+	var m := UITheme.modal(root, "Battle sandbox", 860)
+	var win: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	vb.add_child(UITheme.label("Jump straight into a big battle: your knights, archers and peasants against a bandit horde. Try bigger sizes to see what your phone can handle!", 22))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(row)
+	for n in Balance.SKIRMISH_SIZES:
+		row.add_child(UITheme.button("%d" % n, func(): GameState.start_skirmish(n), UITheme.RED, Vector2(130, 72)))
+	vb.add_child(UITheme.button("Close", func(): win.queue_free(), Color(0.55, 0.5, 0.48)))
 
 
 func _process(delta: float) -> void:

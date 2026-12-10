@@ -12,7 +12,8 @@ Travel the map → recruit peasants in towns and villages → find (or get chase
 * **You attack automatically** when an enemy is in reach.
 * **Battle orders:** Charge, Follow, Hold, Retreat. Tap *Orders* to command Everyone, only Infantry, or only Archers.
 * **Battle modes:** *Hero* (you fight), *Lead* (your hero fights on their own, and the camera pulls back for commanding), *Watch* (free camera spectator).
-* **Menu:** save, load, battle size (10/15/20/30 per side), graphics quality.
+* **Menu:** save, load, battle size (Auto, or 10 up to 150 per side), graphics quality. *Auto* learns what your phone can handle from how smoothly your battles run.
+* **Battle sandbox** (title screen): jump into 25 up to 200 a side to watch huge armies clash.
 
 ## Develop
 ```bash
