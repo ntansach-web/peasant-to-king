@@ -12,7 +12,7 @@ const BANDIT_CHASE_SPEED := 10.0
 const BANDIT_SIGHT := 15.0
 const ENCOUNTER_RADIUS := 3.2
 const SETTLEMENT_RADIUS := 4.5
-const MAX_BANDIT_PARTIES := 9        # Nick: more bandits to fight
+const MAX_BANDIT_PARTIES := 14       # Nick: more bandits to fight; v0.13 map is ~3x bigger
 const BANDIT_RESPAWN_DAYS := 0.3
 const ENCOUNTER_GRACE := 3.0         # seconds of safety after menus / battles
 const BRIBE_COST := 20
@@ -112,3 +112,12 @@ static func bandit_composition(size: int, rng: RandomNumberGenerator) -> Array:
 # Hero looks: farm boy -> captain -> king (placeholder until kingship exists)
 const HERO_CAPTAIN_LEVEL := 8    # ~2-3 hours (vision: captain at 3h)
 const HERO_KING_LEVEL := 14
+
+## A lord's map fight lasts this long (days) so you can walk over and join in.
+const LORD_FIGHT_DAYS := 0.6
+
+## Towns (v0.15). Food is gentle: running out only slows map travel a little.
+const START_FOOD := 6.0
+const HUNGRY_SPEED := 0.8
+const MARKET_RESTOCK_DAYS := 5.0
+const ROUND_XP := 5

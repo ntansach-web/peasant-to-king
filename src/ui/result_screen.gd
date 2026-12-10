@@ -74,6 +74,8 @@ static func open(parent: Control, res: Dictionary, summary: Dictionary) -> void:
 		vb.add_child(gl)
 	var lines: Array = []
 	lines.append("Every surviving soldier gained %d EXP, plus %d for each kill." % [summary["xp_each"], Balance.XP_PER_KILL])
+	if summary.get("ally", "") != "":
+		lines.append(summary["ally"])
 	if summary.get("mvp_kills", 0) > 0:
 		lines.append("Hero of the day: %s with %d kill%s!" % [summary["mvp"], summary["mvp_kills"], "" if summary["mvp_kills"] == 1 else "s"])
 	if not summary["lost"].is_empty():

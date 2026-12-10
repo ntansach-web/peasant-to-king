@@ -103,6 +103,23 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 	refresh.call()
 	if s["max_recruits"] > 0:
 		vb.add_child(UITheme.label("Two new recruits arrive every day.", 20, Color(0.45, 0.35, 0.3)))
+	# v0.15: towns have a market and a tavern; every place sells food
+	var row3 := HBoxContainer.new()
+	vb.add_child(row3)
+	if s["kind"] == "town" and not GameState.at_war(owner):
+		row3.add_child(UITheme.button("Market (gear)", func(): open_market(parent, id), Color(0.75, 0.55, 0.2), Vector2(240, 64)))
+		row3.add_child(UITheme.button("Tavern", func(): open_tavern(parent, id), Color(0.55, 0.35, 0.25), Vector2(170, 64)))
+	var food_btn := UITheme.button("", func(): pass, Color(0.4, 0.6, 0.3), Vector2(330, 64))
+	row3.add_child(food_btn)
+	var food_upd := func():
+		food_btn.text = "Food: %dd. Buy 5 more (%dg)" % [int(ceil(GameState.food)), GameState.food_price_per_day() * 5]
+		food_btn.disabled = GameState.gold < GameState.food_price_per_day() * 5 or GameState.food >= 25.0 or GameState.at_war(owner)
+	food_btn.pressed.connect(func():
+		if GameState.buy_food(5):
+			Sfx.play("coin", -4.0)
+		food_upd.call()
+		refresh.call())
+	food_upd.call()
 	var row2 := HBoxContainer.new()
 	vb.add_child(row2)
 	row2.add_child(UITheme.button("Army and upgrades", func(): open_party.call(), UITheme.BLUE, Vector2(300, 68)))
@@ -110,3 +127,62 @@ static func open(parent: Control, id: String, open_party: Callable) -> void:
 		GameState.save_game()
 		root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(200, 68)))
 	GameState.save_game()
+
+
+static func open_market(parent: Control, id: String) -> void:
+	var m := UITheme.modal(parent, "Market", 860)
+	var root: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	var info := UITheme.label("", 21, Color(0.4, 0.3, 0.25), HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(info)
+	var list := VBoxContainer.new()
+	vb.add_child(list)
+	var fns := {}
+	fns["rebuild"] = func():
+		for c in list.get_children():
+			list.remove_child(c)
+			c.queue_free()
+		info.text = "You have %d gold. New stock arrives every %d days, and finer gear appears as you grow stronger." % [GameState.gold, int(Balance.MARKET_RESTOCK_DAYS)]
+		var stock := GameState.market_stock(id)
+		if stock.is_empty():
+			list.add_child(UITheme.label("Sold out! Come back in a few days.", 22, UITheme.INK, HORIZONTAL_ALIGNMENT_CENTER))
+		for it in stock:
+			var row := HBoxContainer.new()
+			list.add_child(row)
+			var d := ItemDefs.get_item(it)
+			var nm := UITheme.label("%s  (%s, %s)%s" % [d["name"], ItemDefs.rarity_name(it), ItemDefs.stat_text(it), "  ★ upgrade!" if GameState.is_upgrade(it) else ""], 21, ItemDefs.rarity_color(it))
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(nm)
+			var c := GameState.buy_price(it)
+			var b := UITheme.button("Buy %dg" % c, func():
+				if GameState.buy_item(id, it):
+					Sfx.play("coin")
+					if GameState.is_upgrade(it):
+						GameState.equip(it)
+					fns["rebuild"].call(), UITheme.GREEN, Vector2(170, 56))
+			b.disabled = GameState.gold < c
+			row.add_child(b)
+	fns["rebuild"].call()
+	vb.add_child(UITheme.label("Upgrades are put on right away. Sell old gear under Hero.", 19, Color(0.45, 0.35, 0.3), HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UITheme.button("Back", func(): root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(0, 60)))
+
+
+static func open_tavern(parent: Control, id: String) -> void:
+	var m := UITheme.modal(parent, "The Tavern", 820)
+	var root: Control = m[0]
+	var vb: VBoxContainer = m[1]
+	vb.add_child(UITheme.label("Warm stew, loud songs and louder gossip.", 21, Color(0.45, 0.35, 0.3), HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UITheme.label(GameState.tavern_rumour(id), 22))
+	var b := UITheme.button("", func(): pass, Color(0.75, 0.55, 0.2), Vector2(0, 64))
+	var upd := func():
+		b.text = "Buy a round for the army (%dg): everyone gains %d EXP" % [GameState.round_cost(), Balance.ROUND_XP]
+		b.disabled = not GameState.can_buy_round(id)
+		if GameState.day - float(GameState.tavern_round.get(id, -99.0)) < 1.0:
+			b.text = "Cheers! (come back tomorrow for another round)"
+	b.pressed.connect(func():
+		if GameState.buy_round(id):
+			Sfx.play("coin")
+		upd.call())
+	upd.call()
+	vb.add_child(b)
+	vb.add_child(UITheme.button("Back", func(): root.queue_free(), Color(0.55, 0.5, 0.48), Vector2(0, 60)))

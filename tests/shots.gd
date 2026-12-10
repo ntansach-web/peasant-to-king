@@ -46,6 +46,44 @@ func _ready() -> void:
 		await _shot("s3_storm")
 		get_tree().quit()
 		return
+	if "town" in args:
+		GameState.new_game()
+		GameState.tutorial_step = Tutorial.DONE
+		GameState.gold = 600
+		GameState.scene_requested.emit("map")
+		await _wait(20)
+		var map: CampaignMap = main.current
+		map.hud.open_settlement("brindleford")
+		await _wait(8)
+		await _shot("t1_town")
+		SettlementMenu.open_market(map.hud._root, "brindleford")
+		await _wait(8)
+		await _shot("t2_market")
+		SettlementMenu.open_tavern(map.hud._root, "brindleford")
+		await _wait(8)
+		await _shot("t3_tavern")
+		get_tree().quit()
+		return
+	if "overview" in args:
+		GameState.new_game()
+		GameState.tutorial_step = Tutorial.DONE
+		GameState.scene_requested.emit("map")
+		await _wait(20)
+		var map: CampaignMap = main.current
+		map.paused = true
+		map.set_process(false)
+		map.cam.far = 900.0
+		map.cam.position = Vector3(0, 230, 120)
+		map.cam.look_at(Vector3(0, 0, 5))
+		await _wait(5)
+		await _shot("o1_overview")
+		map.cam.far = 300.0
+		map.cam.position = Vector3(-36, 26, 43)
+		map.cam.look_at(Vector3(-36, 0, 24))
+		await _wait(5)
+		await _shot("o2_start")
+		get_tree().quit()
+		return
 	if "lords" in args:
 		GameState.new_game()
 		GameState.tutorial_step = Tutorial.DONE
@@ -69,7 +107,10 @@ func _ready() -> void:
 		await _shot("l1_lords")
 		map.paused = false
 		map.set_process(true)
-		map.hud.open_lord("l_gloom")
+		var bl := GameState.get_lord("l_barley")
+		GameState.bandits[0]["size"] = 12
+		GameState.start_lord_fight(bl, {"kind": "bandit", "id": GameState.bandits[0]["id"]})
+		map.hud.open_lord("l_barley")
 		await _wait(10)
 		await _shot("l2_lord_popup")
 		for n in get_tree().get_nodes_in_group("modal"):
@@ -77,7 +118,7 @@ func _ready() -> void:
 		GameState.roster.add("swordsman", 10)
 		GameState.roster.add("archer", 6)
 		GameState.hero["level"] = 6
-		GameState.start_lord_battle("l_gloom")
+		GameState.join_lord_battle("l_barley")
 		await _wait(30)
 		var b: Battle = main.current
 		b.autopilot = true

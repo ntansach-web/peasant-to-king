@@ -172,7 +172,7 @@ func _spawn_armies() -> void:
 	var friends: Array = cfg.get("friendly", [])
 	for i in friends.size():
 		if i < cap:
-			_spawn(friends[i]["type"], 0, friends[i].get("soldier_id", -1), Vector3.ZERO, {})
+			_spawn(friends[i]["type"], 0, friends[i].get("soldier_id", -1), Vector3.ZERO, {}, friends[i].get("faction", ""))
 		else:
 			reserves[0].append(friends[i])
 	assign_slots(0)
@@ -875,9 +875,10 @@ func team_count(team: int) -> int:
 ## "Your army 200 + Hero" style label so equal sides read as equal.
 func army_label() -> String:
 	var n := team_count(0)
+	var tag := " (with %s)" % str(cfg.get("ally_name", "")).split(" ")[-1] if cfg.get("ally_name", "") != "" else ""
 	if hero and hero.is_active():
-		return "Your army %d + Hero" % (n - 1)
-	return "Your army %d" % n
+		return "Your army %d + Hero%s" % [n - 1, tag]
+	return "Your army %d%s" % [n, tag]
 
 
 func _team_centroid(team: int) -> Vector3:

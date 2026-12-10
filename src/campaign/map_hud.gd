@@ -264,7 +264,8 @@ func toast(text: String, secs := 3.0) -> void:
 func _refresh() -> void:
 	var by_type := GameState.roster.count_by_type()
 	_gold_lbl.text = "%d  " % GameState.gold
-	_info.text = "Day %d   Troops %d/%d  " % [int(GameState.day), GameState.roster.count(), GameState.party_limit()]
+	_info.text = "Day %d   Troops %d/%d   %s  " % [int(GameState.day), GameState.roster.count(), GameState.party_limit(),
+		"Hungry!" if GameState.is_hungry() else "Food %dd" % int(ceil(GameState.food))]
 	if GameState.merc["faction"] != "":
 		_info.text += "%s merc %dd  " % [FactionDefs.short_name(GameState.merc["faction"]), GameState.merc_days_left()]
 	_lvl_lbl.text = "Lv %d" % GameState.hero["level"]
@@ -330,24 +331,85 @@ func open_lord(lord_id: String) -> void:
 		return
 	var fac := FactionDefs.get_faction(l["faction"])
 	var warring := GameState.at_war(l["faction"])
-	var m := UITheme.modal(_root, l["name"], 820)
+	var m := UITheme.modal(_root, l["name"], 900)
 	var root: Control = m[0]
 	var vb: VBoxContainer = m[1]
-	vb.add_child(UITheme.label("A lord of the %s, ruled by %s, leading %d soldiers." % [fac["name"], fac["ruler"], l["size"]], 22))
-	if warring:
-		vb.add_child(UITheme.label("\"You again! For %s!\" They charge!" % fac["ruler"], 24, Color(0.6, 0.15, 0.1)))
-	else:
-		vb.add_child(UITheme.label("\"Good day, traveller. Mind the bandits.\"  Attacking a lord means war with the whole kingdom: their lords will hunt you and their towns won't hire you out.", 21))
-	var row := HBoxContainer.new()
-	vb.add_child(row)
-	row.add_child(UITheme.button("Fight!" if warring else "Attack (war!)", func():
-		root.queue_free()
-		GameState.start_lord_battle(lord_id), UITheme.RED, Vector2(260, 72)))
-	row.add_child(UITheme.button("Leave" if not warring else "Run away", func():
+	var r := GameState.relation(lord_id)
+	vb.add_child(UITheme.label("A lord of the %s (ruler: %s), leading %d soldiers.   Relation: %s (%+d)" % [fac["name"], fac["ruler"], l["size"], GameState.relation_word(r), r], 21))
+	var say := UITheme.label(GameState.lord_greeting(l), 24, Color(0.6, 0.15, 0.1) if warring else Color(0.25, 0.2, 0.15))
+	vb.add_child(say)
+	var leave := func():
 		var away: Vector2 = (GameState.party_pos - l["pos"]).normalized()
 		GameState.party_pos += (away if away != Vector2.ZERO else Vector2.DOWN) * 6.0
 		GameState.encounter_grace = Balance.ENCOUNTER_GRACE + (0.0 if warring else 4.0)
-		root.queue_free(), Color(0.45, 0.4, 0.38), Vector2(260, 72)))
+		root.queue_free()
+	var fight := GameState.lord_fight(l)
+	if not warring and not fight.is_empty():
+		var risky: bool = fight["kind"] == "lord" and not GameState.at_war(fight["faction"])
+		vb.add_child(UITheme.label("They're fighting %s (%d)! \"Help me, friend, and I won't forget it!\"%s" % [fight["name"], fight["size"],
+			"\n(Joining means war with %s.)" % FactionDefs.short_name(fight["faction"]) if risky else ""], 22, Color(0.55, 0.3, 0.05)))
+		vb.add_child(UITheme.button("Join the battle! (you + %d of their troops)" % int(l["size"]), func():
+			root.queue_free()
+			GameState.join_lord_battle(lord_id), UITheme.GREEN, Vector2(0, 72)))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	vb.add_child(grid)
+	var sz := Vector2(270, 64)
+	if warring:
+		grid.add_child(UITheme.button("Fight!", func():
+			root.queue_free()
+			GameState.start_lord_battle(lord_id), UITheme.RED, sz))
+		var pc := GameState.peace_cost(l["faction"])
+		var peace := UITheme.button("Pay for peace (%dg)" % pc, func():
+			if GameState.make_peace(l["faction"]):
+				Sfx.play("coin")
+				root.queue_free()
+				toast("Peace with %s. Phew!" % FactionDefs.short_name(l["faction"]), 4.0), UITheme.BLUE, sz)
+		peace.disabled = GameState.gold < pc
+		grid.add_child(peace)
+		grid.add_child(UITheme.button("Run away", leave, Color(0.45, 0.4, 0.38), sz))
+		return
+	grid.add_child(UITheme.button("Any news?", func():
+		say.text = "\"" + GameState.lord_news(l) + "\"", UITheme.BLUE, sz))
+	var hire := UITheme.button("Hire me as a mercenary", func():
+		if GameState.hire_via_lord(lord_id):
+			Sfx.play("coin")
+			root.queue_free()
+			toast("You now fight for %s! %dg a day, plus bounties for beating their enemies." % [FactionDefs.short_name(l["faction"]), GameState.merc_wage()], 6.0), UITheme.GREEN, sz)
+	hire.disabled = not GameState.can_hire_via_lord(lord_id)
+	if GameState.merc["faction"] == l["faction"]:
+		hire.text = "Already serving them"
+	elif GameState.enemies_of(l["faction"]).is_empty():
+		hire.text = "No wars, no jobs"
+	elif r < -10:
+		hire.text = "They don't trust you"
+	grid.add_child(hire)
+	var gc := GameState.gift_cost(lord_id)
+	var gift := UITheme.button("Give a gift (%dg)" % gc, func():
+		if GameState.gift_lord(lord_id):
+			Sfx.play("coin")
+			root.queue_free()
+			open_lord(lord_id), Color(0.75, 0.55, 0.2), sz)
+	gift.disabled = GameState.gold < gc
+	grid.add_child(gift)
+	grid.add_child(UITheme.button("Threaten them", func():
+		var res := GameState.threaten_lord(lord_id)
+		if res["ok"]:
+			Sfx.play("coin")
+			root.queue_free()
+			toast("%s gulps and hands over %d gold. They won't forget this..." % [l["name"], res["gold"]], 5.0)
+		else:
+			say.text = "\"Ha! With THAT army? Begone, before I change my mind.\"  (They're too strong. Relation dropped.)", Color(0.6, 0.45, 0.4), sz))
+	var vassal := UITheme.button("Swear loyalty (soon)", func(): pass, Color(0.55, 0.5, 0.6), sz)
+	vassal.disabled = true
+	vassal.tooltip_text = "Becoming a vassal comes in a later update: level 8+ and Friendly relations."
+	grid.add_child(vassal)
+	grid.add_child(UITheme.button("Attack (war!)", func():
+		root.queue_free()
+		GameState.start_lord_battle(lord_id), UITheme.RED, sz))
+	vb.add_child(UITheme.button("Farewell", leave, Color(0.45, 0.4, 0.38), Vector2(0, 60)))
 
 
 func _open_boss_encounter(b: Dictionary) -> void:

@@ -34,6 +34,10 @@ var lords: Array = []                             # roaming lords (FactionDefs.L
 var war := {}                                     # faction id -> true while at war with the player
 var faction_wars: Array = []                      # ["moonthorn", "oakmere"] pairs (sorted) of kingdoms at war
 var merc := {"faction": "", "until": 0.0, "wars": []}   # mercenary contract; wars it started end with it
+var food := 6.0                                   # days of food; running out only slows travel a little
+var market_bought := {}                           # "town|window" -> item ids already bought
+var tavern_round := {}                            # town id -> day you last bought a round
+var relations := {}                               # lord id -> -100..100, how much they like you
 var scouted_until := 0.0                          # day until a watchtower climb keeps gangs marked
 var pois_used := {}                               # poi id -> day it was last used
 var hint_shown := false                           # first-run walking hint (per session)
@@ -84,6 +88,10 @@ func new_game() -> void:
 	for i in Balance.MAX_BANDIT_PARTIES - 1:
 		spawn_bandit_party()
 	war = {}
+	relations = {}
+	food = Balance.START_FOOD
+	market_bought = {}
+	tavern_round = {}
 	merc = {"faction": "", "until": 0.0, "wars": []}
 	skills = {"combat": 0, "leadership": 0, "trade": 0}
 	faction_wars = [["moonthorn", "oakmere"], ["frostboulder", "sunwhistle"]]
@@ -317,6 +325,7 @@ func _pay_wages() -> void:
 
 
 func _on_new_day() -> void:
+	_eat()
 	_merc_day()
 	_pay_wages()
 	_castle_threats()
@@ -565,6 +574,9 @@ func merc_days_left() -> int:
 func _merc_day() -> void:
 	if merc["faction"] == "":
 		return
+	for l in lords:
+		if l["faction"] == merc["faction"]:
+			change_relation(l["id"], 1)
 	gold += merc_wage()
 	if day >= float(merc["until"]):
 		end_contract()
@@ -604,6 +616,11 @@ func start_lord_battle(lord_id: String) -> void:
 	var l := get_lord(lord_id)
 	if l.is_empty():
 		return
+	if not at_war(l["faction"]):
+		change_relation(lord_id, -30)
+		for o in lords:
+			if o["faction"] == l["faction"] and o != l:
+				change_relation(o["id"], -10)
 	war[l["faction"]] = true
 	var lrng := RandomNumberGenerator.new()
 	lrng.seed = hash(lord_id) + int(day * 10)
@@ -612,6 +629,322 @@ func start_lord_battle(lord_id: String) -> void:
 		enemy.append({"type": t, "faction": l["faction"]})
 	pending_battle = {"lord_id": lord_id, "enemy_full": enemy, "enemy_name": "%s's army" % l["name"].split(" ")[-1]}
 	scene_requested.emit("battle")
+
+
+# ------------------------------------------------------------------ towns: food, market, tavern
+
+func is_hungry() -> bool:
+	return food <= 0.0
+
+
+func food_price_per_day() -> int:
+	return price(2 + roster.count() / 6)
+
+
+func buy_food(days: int) -> bool:
+	var c := food_price_per_day() * days
+	if gold < c or days <= 0:
+		return false
+	gold -= c
+	food = minf(food + days, 30.0)
+	changed.emit()
+	return true
+
+
+## One day's meals. Gentle by design (Nick): no deaths, no deserters, just slower feet.
+func _eat() -> void:
+	if food <= 0.0:
+		return
+	food = maxf(0.0, food - 1.0)
+	if food <= 0.0:
+		world_news.emit("Out of food! Your army walks a bit slower until you buy some in a town or village.")
+	elif food <= 1.0:
+		world_news.emit("Food is running low (1 day left). Any town or village sells more.")
+
+
+func map_speed() -> float:
+	return Balance.PLAYER_MAP_SPEED * (Balance.HUNGRY_SPEED if is_hungry() else 1.0)
+
+
+func _market_key(town_id: String) -> String:
+	return "%s|%d" % [town_id, int(day / Balance.MARKET_RESTOCK_DAYS)]
+
+
+## A town's gear for sale. Restocks every few days; better gear shows up as the game goes on.
+func market_stock(town_id: String) -> Array:
+	var mr := RandomNumberGenerator.new()
+	mr.seed = hash(_market_key(town_id))
+	var top := clampi(1 + int(day / 12.0) + bosses_beaten.size() / 2, 1, 4)
+	var pool: Array = []
+	for id in ItemDefs.ITEMS:
+		var it: Dictionary = ItemDefs.ITEMS[id]
+		if not it.has("boss") and int(it["rarity"]) <= top:
+			pool.append(id)
+	pool.sort()
+	var out: Array = []
+	var bought: Array = market_bought.get(_market_key(town_id), [])
+	for i in 4:
+		if pool.is_empty():
+			break
+		var id: String = pool[mr.randi() % pool.size()]
+		pool.erase(id)
+		if not id in bought:
+			out.append(id)
+	return out
+
+
+func buy_price(item_id: String) -> int:
+	return price(int(ItemDefs.get_item(item_id).get("value", 10)) * 2)
+
+
+func buy_item(town_id: String, item_id: String) -> bool:
+	if not item_id in market_stock(town_id):
+		return false
+	var c := buy_price(item_id)
+	if gold < c:
+		return false
+	gold -= c
+	inventory.append(item_id)
+	var k := _market_key(town_id)
+	if not market_bought.has(k):
+		market_bought[k] = []
+	market_bought[k].append(item_id)
+	changed.emit()
+	return true
+
+
+func round_cost() -> int:
+	return price(10 + roster.count() * 2)
+
+
+func can_buy_round(town_id: String) -> bool:
+	return roster.count() > 0 and gold >= round_cost() and day - float(tavern_round.get(town_id, -99.0)) >= 1.0
+
+
+## Drinks for everyone! Each soldier gains a little EXP (once a day per tavern).
+func buy_round(town_id: String) -> bool:
+	if not can_buy_round(town_id):
+		return false
+	gold -= round_cost()
+	tavern_round[town_id] = day
+	for s in roster.soldiers:
+		roster.add_xp(s["id"], Balance.ROUND_XP)
+	changed.emit()
+	return true
+
+
+func tavern_rumour(town_id: String) -> String:
+	var lines: Array = []
+	var boss := boss_on_map()
+	var nb := next_boss()
+	if not boss.is_empty():
+		lines.append("\"%s's lot are camped near %s. Nasty bunch.\"" % [WorldDefs.get_boss(boss["boss"])["name"], WorldDefs.nearest_town(boss["pos"])["name"]])
+	elif not nb.is_empty():
+		lines.append("\"Word is %s will turn up in about %d minutes. Better get strong.\"" % [nb["name"], maxi(1, boss_minutes_left())])
+	for p in faction_wars:
+		lines.append("\"%s and %s are at war again. Lords pay well for mercenaries!\"" % [FactionDefs.short_name(p[0]), FactionDefs.short_name(p[1])])
+		break
+	var best := ""
+	var best_c := 0
+	for s in WorldDefs.SETTLEMENTS:
+		if s["kind"] == "town" and s["id"] != town_id:
+			var st := market_stock(s["id"])
+			for it in st:
+				if int(ItemDefs.get_item(it)["rarity"]) > best_c:
+					best_c = int(ItemDefs.get_item(it)["rarity"])
+					var rn := ItemDefs.rarity_name(it)
+					best = "%s sells %s %s %s." % [s["name"], "an" if rn[0] in "AEIOU" else "a", rn, ItemDefs.get_item(it)["name"]]
+	if best != "":
+		lines.append("\"I heard " + best + "\"")
+	var jokes := ["\"My cousin fought a goose once. The goose won.\"", "\"Never trust a lord with a pudding in his name.\"",
+		"\"They say the watchtower shows every bandit for miles.\"", "\"King Tater once ate forty potatoes in one sitting.\""]
+	lines.append(jokes[(hash(town_id) + int(day)) % jokes.size()])
+	return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ talking to lords
+
+func relation(lord_id: String) -> int:
+	return int(relations.get(lord_id, 0))
+
+
+func change_relation(lord_id: String, d: int) -> void:
+	relations[lord_id] = clampi(relation(lord_id) + d, -100, 100)
+
+
+static func relation_word(r: int) -> String:
+	if r <= -30:
+		return "Hates you"
+	if r < 0:
+		return "Unfriendly"
+	if r < 15:
+		return "Neutral"
+	if r < 40:
+		return "Friendly"
+	return "Best friends"
+
+
+func lord_greeting(l: Dictionary) -> String:
+	var r := relation(l["id"])
+	var fac := FactionDefs.get_faction(l["faction"])
+	if at_war(l["faction"]):
+		return "\"You again! For %s!\"" % fac["ruler"]
+	if r <= -30:
+		return "\"Hmph. Speak quickly, peasant, before I set the geese on you.\""
+	if r < 0:
+		return "\"Oh. It's you. What do you want?\""
+	if r < 15:
+		return "\"Good day, traveller. Mind the bandits.\""
+	if r < 40:
+		return "\"Ah, my friend! Come, share some news!\""
+	return "\"My dearest comrade! You're always welcome at my campfire!\""
+
+
+## A lord in the middle of a fight you could join, or {}.
+func lord_fight(l: Dictionary) -> Dictionary:
+	if float(l.get("fight_until", 0.0)) <= day:
+		return {}
+	var foe: Dictionary = l.get("foe", {})
+	if foe.get("kind", "") == "bandit":
+		var b := get_bandit(int(foe["id"]))
+		return {} if b.is_empty() else {"kind": "bandit", "id": b["id"], "name": "a bandit gang", "size": int(b["size"])}
+	if foe.get("kind", "") == "lord":
+		var o := get_lord(str(foe["id"]))
+		return {} if o.is_empty() else {"kind": "lord", "id": o["id"], "name": o["name"], "size": int(o["size"]), "faction": o["faction"]}
+	return {}
+
+
+func start_lord_fight(l: Dictionary, foe: Dictionary) -> void:
+	l["fight_until"] = day + Balance.LORD_FIGHT_DAYS
+	l["foe"] = foe
+	if foe["kind"] == "bandit":
+		get_bandit(int(foe["id"]))["held_until"] = l["fight_until"]
+	else:
+		var o := get_lord(str(foe["id"]))
+		o["fight_until"] = l["fight_until"]
+		o["foe"] = {"kind": "lord", "id": l["id"]}
+
+
+## A map fight between a lord and a gang or another lord ends (the player stayed out).
+func resolve_lord_fight(l: Dictionary) -> String:
+	var f := _foe_now(l)
+	l["fight_until"] = 0.0
+	l["foe"] = {}
+	if f.is_empty():
+		return ""
+	if f["kind"] == "bandit":
+		var b := get_bandit(int(f["id"]))
+		if int(l["size"]) >= int(b["size"]):
+			remove_bandit(b["id"])
+			l["size"] = maxi(6, int(l["size"]) - maxi(1, int(b["size"]) / 3))
+			return "%s routs a bandit gang!" % l["name"]
+		b.erase("held_until")
+		l["down_until"] = day + 3.0
+		l["size"] = 8
+		return "Bandits beat %s!" % l["name"]
+	var o := get_lord(str(f["id"]))
+	o["fight_until"] = 0.0
+	o["foe"] = {}
+	var win: Dictionary = l if int(l["size"]) >= int(o["size"]) else o
+	var lose: Dictionary = o if win == l else l
+	win["size"] = maxi(6, int(win["size"]) - int(lose["size"]) / 2)
+	lose["down_until"] = day + 4.0
+	lose["size"] = 8
+	return "%s defeats %s in battle!" % [win["name"], lose["name"]]
+
+
+func _foe_now(l: Dictionary) -> Dictionary:
+	var saved := float(l.get("fight_until", 0.0))
+	l["fight_until"] = day + 1.0
+	var f := lord_fight(l)
+	l["fight_until"] = saved
+	return f
+
+
+## Fight side by side with a lord against whoever they're battling.
+func join_lord_battle(lord_id: String) -> bool:
+	var l := get_lord(lord_id)
+	var f := lord_fight(l) if not l.is_empty() else {}
+	if f.is_empty() or at_war(l["faction"]):
+		return false
+	var arng := RandomNumberGenerator.new()
+	arng.seed = hash(lord_id) + int(day * 7)
+	var allies: Array = []
+	for t in Balance.lord_composition(int(l["size"]), day, arng):
+		allies.append({"type": t, "soldier_id": -1, "faction": l["faction"]})
+	if f["kind"] == "bandit":
+		start_battle(int(f["id"]))
+	else:
+		start_lord_battle(str(f["id"]))
+	pending_battle["allies"] = allies
+	pending_battle["ally_lord"] = lord_id
+	return true
+
+
+func lord_news(l: Dictionary) -> String:
+	var bits: Array = []
+	var boss := boss_on_map()
+	if not boss.is_empty():
+		bits.append("They say %s is hiding near %s." % [WorldDefs.get_boss(boss["boss"])["name"], WorldDefs.nearest_town(boss["pos"])["name"]])
+	var foes := enemies_of(l["faction"])
+	if foes.is_empty():
+		bits.append("Our kingdom is at peace, thank goodness.")
+	else:
+		var names: Array = []
+		for f in foes:
+			names.append(FactionDefs.short_name(f))
+		bits.append("We're at war with %s. Mercenaries are well paid right now!" % " and ".join(names))
+	var big := {}
+	for b in bandits:
+		if b.get("boss", "") == "" and (big.is_empty() or int(b["size"]) > int(big["size"])):
+			big = b
+	if not big.is_empty():
+		bits.append("A big gang of %d bandits roams near %s." % [big["size"], WorldDefs.nearest_town(big["pos"])["name"]])
+	var tips := ["The markets in towns sell fine gear for heroes.", "Climb a watchtower and you'll spot every gang.",
+		"Lords remember who helps them in battle.", "A shrine visit makes soldiers braver and wiser."]
+	bits.append(tips[int(day) % tips.size()])
+	return " ".join(bits)
+
+
+func gift_cost(lord_id: String) -> int:
+	return 40 + maxi(0, relation(lord_id)) * 2
+
+
+func gift_lord(lord_id: String) -> bool:
+	var c := gift_cost(lord_id)
+	if gold < c:
+		return false
+	gold -= c
+	change_relation(lord_id, 8)
+	changed.emit()
+	return true
+
+
+## Your strength vs theirs: the hero counts as several soldiers.
+func threaten_lord(lord_id: String) -> Dictionary:
+	var l := get_lord(lord_id)
+	var mine := roster.count() + 3 + int(hero["level"])
+	change_relation(lord_id, -15)
+	if mine >= int(l["size"]) * 1.5:
+		var pay := 25 + int(l["size"]) * 2
+		gold += pay
+		changed.emit()
+		return {"ok": true, "gold": pay}
+	return {"ok": false, "gold": 0}
+
+
+func can_hire_via_lord(lord_id: String) -> bool:
+	var l := get_lord(lord_id)
+	return not l.is_empty() and relation(lord_id) >= -10 and merc["faction"] == "" and not at_war(l["faction"]) and not enemies_of(l["faction"]).is_empty()
+
+
+func hire_via_lord(lord_id: String) -> bool:
+	if not can_hire_via_lord(lord_id):
+		return false
+	var ok := take_contract(get_lord(lord_id)["faction"])
+	if ok:
+		change_relation(lord_id, 5)
+	return ok
 
 
 func get_bandit(id: int) -> Dictionary:
@@ -676,6 +1009,8 @@ func make_battle_config() -> Dictionary:
 	var friendly: Array = []
 	for s in roster.deployment_order():
 		friendly.append({"type": s["type"], "soldier_id": s["id"]})
+	# a lord fighting beside you: their troops join your side (after your own)
+	friendly.append_array(pending_battle.get("allies", []))
 	var enemy: Array = []
 	for t in pending_battle.get("enemy", ["bandit", "bandit", "bandit"]):
 		enemy.append({"type": t, "soldier_id": -1})
@@ -686,6 +1021,8 @@ func make_battle_config() -> Dictionary:
 		extra["enemy_name"] = pending_battle["enemy_name"]
 	if pending_battle.has("siege"):
 		extra["siege"] = true
+	if pending_battle.has("ally_lord"):
+		extra["ally_name"] = get_lord(pending_battle["ally_lord"]).get("name", "")
 	return extra.merged({
 		"friendly": friendly, "enemy": enemy, "battle_size": effective_battle_size(),
 		"hero": {"hp": hero_max_hp(), "damage": hero_damage(), "armor": hero_armor(), "level": hero["level"], "gear": equipped.duplicate()},
@@ -825,6 +1162,23 @@ func apply_battle_result(res: Dictionary) -> Dictionary:
 				if away == Vector2.ZERO:
 					away = Vector2.DOWN
 				party_pos += away * 8.0
+	var ally := get_lord(str(pending_battle.get("ally_lord", "")))
+	if not ally.is_empty():
+		ally["fight_until"] = 0.0
+		ally["foe"] = {}
+		if won:
+			change_relation(ally["id"], 10)
+			for o in lords:
+				if o["faction"] == ally["faction"] and o != ally:
+					change_relation(o["id"], 3)
+			ally["size"] = maxi(6, int(int(ally["size"]) * 0.85))
+			summary["ally"] = "%s thanks you for the help! (relation +10, now %s)" % [ally["name"], relation_word(relation(ally["id"]))]
+		else:
+			ally["down_until"] = day + 3.0
+			ally["size"] = 8
+	if not lord.is_empty():
+		lord["fight_until"] = 0.0
+		lord["foe"] = {}
 	summary["hero_levels"] = add_hero_xp(hero_xp)
 	summary["hero_xp"] = hero_xp
 	summary["ready_upgrades"] = roster.ready_to_upgrade_count()
@@ -872,7 +1226,7 @@ func to_data() -> Dictionary:
 		"settlements": settlements.duplicate(true), "bandits": bl,
 		"next_bandit_id": next_bandit_id, "last_spawn_day": last_spawn_day,
 		"stats": stats.duplicate(), "pois_used": pois_used.duplicate(), "captured": captured.duplicate(true), "inventory": inventory.duplicate(), "equipped": equipped.duplicate(),
-		"play_time": play_time, "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
+		"play_time": play_time, "food": food, "market_bought": market_bought.duplicate(true), "tavern_round": tavern_round.duplicate(), "relations": relations.duplicate(), "war": war.duplicate(), "skills": skills.duplicate(), "faction_wars": faction_wars.duplicate(true), "merc": merc.duplicate(true), "lords": _lords_data(), "tutorial_step": tutorial_step, "gear_opened": gear_opened, "bosses_beaten": bosses_beaten.duplicate(), "battle_size": battle_size, "auto_cap": auto_cap, "fast_graphics": fast_graphics,
 	}
 
 
@@ -938,6 +1292,23 @@ func from_data(d: Dictionary) -> void:
 		lords.append({"id": ld["id"], "faction": ld["faction"], "name": ld["name"], "home": ld["home"],
 			"pos": p, "dest": _vec(sl.get("dest"), p), "size": int(sl.get("size", 14)), "down_until": float(sl.get("down_until", 0.0)),
 			"target": str(sl.get("target", "")) if WorldDefs.get_settlement(str(sl.get("target", ""))).size() > 0 else "", "siege_until": float(sl.get("siege_until", 0.0))})
+	food = clampf(float(d.get("food", Balance.START_FOOD)), 0.0, 30.0)
+	market_bought = {}
+	var mb = d.get("market_bought", {})
+	if mb is Dictionary:
+		for k in mb:
+			if mb[k] is Array:
+				market_bought[str(k)] = mb[k].map(func(x): return str(x))
+	tavern_round = {}
+	var trd = d.get("tavern_round", {})
+	if trd is Dictionary:
+		for k in trd:
+			tavern_round[str(k)] = float(trd[k])
+	relations = {}
+	var rd = d.get("relations", {})
+	if rd is Dictionary:
+		for k in rd:
+			relations[str(k)] = clampi(int(rd[k]), -100, 100)
 	bosses_beaten = []
 	for bid in _list(d, "bosses_beaten"):
 		bosses_beaten.append(str(bid))

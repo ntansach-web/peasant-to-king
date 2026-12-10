@@ -58,10 +58,18 @@ static func outfit(faction: String, type: String) -> Dictionary:
 const LORDS := [
 	{"id": "l_barley", "faction": "oakmere", "name": "Sir Barley Butterworth", "home": "brindleford"},
 	{"id": "l_pudding", "faction": "oakmere", "name": "Lady Pudding", "home": "thornwall"},
+	{"id": "l_crumpet", "faction": "oakmere", "name": "Baron Crumpet von Scone", "home": "acornhold"},
+	{"id": "l_wigglesby", "faction": "oakmere", "name": "Squire Wigglesby", "home": "greenbarrow"},
 	{"id": "l_gloom", "faction": "moonthorn", "name": "Count Gloomsworth", "home": "oakhaven"},
 	{"id": "l_hex", "faction": "moonthorn", "name": "Baroness Hexley", "home": "mossyhollow"},
+	{"id": "l_mope", "faction": "moonthorn", "name": "Duke Mopeington", "home": "ravenmoor"},
+	{"id": "l_sulk", "faction": "moonthorn", "name": "Viscount Sulkbottom", "home": "murkspire"},
 	{"id": "l_coin", "faction": "sunwhistle", "name": "Emir Coinsworth", "home": "marrowgate"},
-	{"id": "l_brr", "faction": "frostboulder", "name": "Jarl Brrrnhilda", "home": "pebblebrook"},
+	{"id": "l_sandals", "faction": "sunwhistle", "name": "Lady Sunny Sandals", "home": "sunspire"},
+	{"id": "l_sizzle", "faction": "sunwhistle", "name": "Sheikh Sizzlebeard", "home": "toasty"},
+	{"id": "l_brr", "faction": "frostboulder", "name": "Jarl Brrrnhilda", "home": "frostholm"},
+	{"id": "l_frostnose", "faction": "frostboulder", "name": "Thane Frostnose", "home": "brrrhold"},
+	{"id": "l_mittens", "faction": "frostboulder", "name": "Lady Mittens McFreeze", "home": "chillwick"},
 ]
 
 

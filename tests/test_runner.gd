@@ -12,7 +12,7 @@ const TEST_SAVE := "user://test_save.json"
 func _ready() -> void:
 	await get_tree().process_frame
 	var tests := [
-		"test_v012_playtest",
+		"test_v012_playtest", "test_big_map", "test_talk_to_lords", "test_join_lord_battle", "test_towns_market_food_tavern",
 		"test_roster_upgrade_rules", "test_roster_serialization", "test_recruit_costs_gold",
 		"test_upgrade_costs_gold", "test_time_refills_and_spawns", "test_save_load_roundtrip",
 		"test_battle_strong_army_wins", "test_battle_weak_army_loses", "test_battle_even_fight_ends",
@@ -1062,3 +1062,97 @@ func test_v012_playtest() -> void:
 	check(near_camp, "new gangs move into empty camps first")
 	GameState.use_poi("tower")
 	check(GameState.scouted_until > GameState.day, "the watchtower marks gangs for a while")
+
+
+func test_big_map() -> void:
+	check(WorldDefs.MAP_HALF.x >= 120.0, "the world is much bigger")
+	var towns := 0
+	var castles := 0
+	var per := {}
+	for s in WorldDefs.SETTLEMENTS:
+		towns += int(s["kind"] == "town")
+		castles += int(s["kind"] == "castle")
+		check(absf(s["pos"].x) < WorldDefs.MAP_HALF.x - 4 and absf(s["pos"].y) < WorldDefs.MAP_HALF.y - 4, "%s sits inside the map" % s["name"])
+	check(towns >= 10 and castles >= 8, "lots of towns and castles (%d, %d)" % [towns, castles])
+	for r in WorldDefs.ROADS:
+		check(not WorldDefs.get_settlement(r[0]).is_empty() and not WorldDefs.get_settlement(r[1]).is_empty(), "road %s-%s connects real places" % r)
+	for ld in FactionDefs.LORDS:
+		per[ld["faction"]] = int(per.get(ld["faction"], 0)) + 1
+		check(WorldDefs.get_settlement(ld["home"])["owner"] == ld["faction"], "%s lives in their own kingdom" % ld["name"])
+	for f in FactionDefs.FACTIONS:
+		check(int(per.get(f, 0)) >= 3, "%s has several lords" % f)
+	for h in WorldDefs.HIDEOUTS:
+		check(absf(h.x) < WorldDefs.MAP_HALF.x - 4 and absf(h.y) < WorldDefs.MAP_HALF.y - 4, "camp inside the map")
+
+
+func test_talk_to_lords() -> void:
+	GameState.new_game()
+	var l: Dictionary = GameState.get_lord("l_coin")
+	check(GameState.relation("l_coin") == 0 and GameState.lord_greeting(l) != "", "lords greet you, neutral at first")
+	check(GameState.lord_news(l).length() > 20, "lords share news")
+	GameState.gold = 500
+	check(GameState.gift_lord("l_coin") and GameState.relation("l_coin") > 0, "gifts make friends")
+	check(GameState.can_hire_via_lord("l_coin") == not GameState.enemies_of("sunwhistle").is_empty(), "a friendly lord at war will hire you")
+	GameState.faction_wars = [["frostboulder", "sunwhistle"]]
+	check(GameState.hire_via_lord("l_coin") and GameState.merc["faction"] == "sunwhistle", "hired as a mercenary through the lord")
+	GameState.roster.add("swordsman", 40)
+	var g0 := GameState.gold
+	l["size"] = 10
+	var t := GameState.threaten_lord("l_coin")
+	check(t["ok"] and GameState.gold > g0, "a big army can scare gold out of a small lord")
+	GameState.relations["l_gloom"] = -50
+	check(not GameState.can_hire_via_lord("l_gloom"), "a lord who hates you won't hire you")
+	var saved := GameState.to_data()
+	GameState.from_data(saved)
+	check(GameState.relation("l_gloom") == -50, "relations are saved")
+
+
+func test_join_lord_battle() -> void:
+	GameState.new_game()
+	var l: Dictionary = GameState.get_lord("l_barley")
+	var b: Dictionary = GameState.bandits[0]
+	l["size"] = 20
+	b["size"] = 6
+	GameState.start_lord_fight(l, {"kind": "bandit", "id": b["id"]})
+	check(not GameState.lord_fight(l).is_empty(), "a lord can be mid-fight with a gang")
+	check(GameState.join_lord_battle("l_barley"), "you can join their fight")
+	var c := GameState.make_battle_config()
+	var allies := 0
+	for f in c["friendly"]:
+		if f.get("faction", "") == "oakmere":
+			allies += 1
+	check(allies > 0 and c["enemy"].size() > 0, "their troops fight on your side")
+	var res := {"outcome": "victory", "enemy_killed": 6, "enemy_beaten": 6, "enemy_total": 6, "fallen": [], "deployed": [], "kills": {}, "hero_kills": 1}
+	var sum := GameState.apply_battle_result(res)
+	check(GameState.relation("l_barley") >= 10 and sum.get("ally", "") != "", "the lord thanks you and likes you more")
+	check(GameState.get_bandit(b["id"]).is_empty(), "the gang is gone")
+	# a fight you stay out of resolves by itself
+	var b2: Dictionary = GameState.bandits[0]
+	b2["size"] = 3
+	GameState.start_lord_fight(l, {"kind": "bandit", "id": b2["id"]})
+	GameState.day = float(l["fight_until"]) + 0.1
+	check(GameState.resolve_lord_fight(l) != "" and GameState.get_bandit(b2["id"]).is_empty(), "lords beat small gangs on their own")
+
+
+func test_towns_market_food_tavern() -> void:
+	GameState.new_game()
+	GameState.gold = 2000
+	var stock := GameState.market_stock("brindleford")
+	check(stock.size() >= 3, "the market has gear for sale")
+	var it: String = stock[0]
+	check(GameState.buy_price(it) > int(ItemDefs.get_item(it)["value"]), "buying costs more than selling (a gold sink)")
+	check(GameState.buy_item("brindleford", it) and it in GameState.inventory, "you can buy hero gear")
+	check(not it in GameState.market_stock("brindleford"), "bought gear leaves the shelf")
+	GameState.food = 1.0
+	GameState._eat()
+	check(GameState.is_hungry() and GameState.map_speed() < Balance.PLAYER_MAP_SPEED and GameState.roster.count() == Balance.START_PEASANTS, "no food only slows you down; nobody leaves")
+	check(GameState.buy_food(5) and not GameState.is_hungry(), "buy food in town")
+	var s0: Dictionary = GameState.roster.soldiers[0]
+	var x0: int = s0["xp"]
+	check(GameState.buy_round("brindleford") and s0["xp"] > x0, "a round at the tavern gives EXP")
+	check(not GameState.can_buy_round("brindleford"), "one round per day")
+	check(GameState.tavern_rumour("brindleford") != "", "the tavern has gossip")
+	var d := GameState.to_data()
+	GameState.food = 0.0
+	GameState.from_data(d)
+	check(GameState.food > 0.0 and not GameState.market_bought.is_empty(), "food and market are saved")

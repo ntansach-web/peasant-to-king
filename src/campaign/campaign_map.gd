@@ -69,16 +69,19 @@ func _build_world() -> void:
 	WorldArt.add_environment(self)
 	var half := WorldDefs.MAP_HALF
 	WorldArt.ground(self, half * 2.0 + Vector2(60, 60), Palette.GRASS)
-	# lake
-	Palette.part(self, Palette.cyl(1.0, 1.0, 0.02, 24), Color(0.35, 0.62, 0.92), Vector3(-30, 0.02, -2), Vector3(9, 1, 6))
-	Palette.part(self, Palette.cyl(1.0, 1.0, 0.02, 24), Color(0.95, 0.9, 0.7), Vector3(-30, 0.01, -2), Vector3(9.8, 1, 6.8))
+	# kingdom regions: snowy north, sandy south-east, misty north-east (Oakmere stays green)
+	for r in WorldDefs.REGIONS:
+		var c: Vector2 = r["center"]
+		var rad: float = r["radius"]
+		Palette.part(self, Palette.cyl(1.0, 1.0, 0.01, 40), r["tint"].lerp(Palette.GRASS, 0.35), Vector3(c.x, 0.003, c.y), Vector3(rad * 1.12, 1, rad * 1.12))
+		Palette.part(self, Palette.cyl(1.0, 1.0, 0.01, 40), r["tint"], Vector3(c.x, 0.006, c.y), Vector3(rad, 1, rad))
+	# lakes
+	for lk in [[Vector2(-30, -2), Vector2(9, 6)], [Vector2(70, -70), Vector2(12, 8)], [Vector2(-100, 30), Vector2(7, 10)]]:
+		Palette.part(self, Palette.cyl(1.0, 1.0, 0.02, 24), Color(0.35, 0.62, 0.92), Vector3(lk[0].x, 0.05, lk[0].y), Vector3(lk[1].x, 1, lk[1].y))
+		Palette.part(self, Palette.cyl(1.0, 1.0, 0.02, 24), Color(0.95, 0.9, 0.7), Vector3(lk[0].x, 0.03, lk[0].y), Vector3(lk[1].x + 0.8, 1, lk[1].y + 0.8))
 	# roads between settlements
-	var pts: Array = []
-	for s in WorldDefs.SETTLEMENTS:
-		pts.append(s["pos"])
-	var links := [[0, 4], [4, 3], [3, 1], [3, 5], [5, 2], [1, 5], [0, 3]]
-	for l in links:
-		WorldArt.road(self, pts[l[0]], pts[l[1]])
+	for l in WorldDefs.ROADS:
+		WorldArt.road(self, WorldDefs.get_settlement(l[0])["pos"], WorldDefs.get_settlement(l[1])["pos"])
 	# settlements
 	var i := 0
 	for s in WorldDefs.SETTLEMENTS:
@@ -102,7 +105,10 @@ func _build_world() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	var trees: Array = []
-	while trees.size() < 420:
+	var target := int(420.0 * (half.x * half.y) / (70.0 * 50.0) * 0.7)   # a bit sparser on the big map
+	var tries := 0
+	while trees.size() < target and tries < 40000:
+		tries += 1
 		var p := Vector2(rng.randf_range(-half.x - 20, half.x + 20), rng.randf_range(-half.y - 20, half.y + 20))
 		var ok := true
 		for s in WorldDefs.SETTLEMENTS:
@@ -111,15 +117,29 @@ func _build_world() -> void:
 		for h in WorldDefs.HIDEOUTS:
 			if p.distance_to(h) < 4.0:
 				ok = false
-		if p.distance_to(Vector2(-30, -2)) < 11.0:
+		if p.distance_to(Vector2(-30, -2)) < 11.0 or p.distance_to(Vector2(70, -70)) < 14.0 or p.distance_to(Vector2(-100, 30)) < 12.0:
 			ok = false
+		for pp in WorldDefs.POIS:
+			if p.distance_to(pp["pos"]) < 3.0:
+				ok = false
 		# clump trees: keep only where a cheap noise says "forest"
 		var n := sin(p.x * 0.11) + cos(p.y * 0.13) + sin((p.x + p.y) * 0.07)
 		var outside := absf(p.x) > half.x or absf(p.y) > half.y
 		if ok and (n > 0.9 or outside):
 			trees.append(Vector3(p.x, 0, p.y))
-	WorldArt.forest(self, trees)
-	for m in [Vector3(-80, 0, -60), Vector3(-60, 0, -68), Vector3(-20, 0, -72), Vector3(30, 0, -70), Vector3(70, 0, -64), Vector3(88, 0, -30), Vector3(-90, 0, -20)]:
+	# one forest mesh per map chunk, so the camera only draws what's near
+	var chunks := {}
+	for t in trees:
+		var key := Vector2i(floori(t.x / 60.0), floori(t.z / 60.0))
+		if not chunks.has(key):
+			chunks[key] = []
+		chunks[key].append(t)
+	for key in chunks:
+		WorldArt.forest(self, chunks[key])
+	# snowy peaks along the north edge, a few rocky ones elsewhere
+	for x in range(-150, 160, 26):
+		WorldArt.mountain(self, Vector3(x + rng.randf_range(-6, 6), 0, -half.y - 14 + rng.randf_range(-6, 4)), rng.randf_range(12, 18))
+	for m in [Vector3(-150, 0, -40), Vector3(-152, 0, 30), Vector3(152, 0, -50), Vector3(154, 0, 20), Vector3(-30, 0, -112), Vector3(60, 0, -110)]:
 		WorldArt.mountain(self, m, rng.randf_range(10, 16))
 
 
@@ -139,7 +159,7 @@ func step(delta: float, move: Vector2) -> void:
 	var pos := GameState.party_pos
 	var moving := move.length() > 0.1
 	if moving:
-		pos += move.limit_length(1.0) * Balance.PLAYER_MAP_SPEED * delta
+		pos += move.limit_length(1.0) * GameState.map_speed() * delta
 		var half := WorldDefs.MAP_HALF
 		pos.x = clampf(pos.x, -half.x, half.x)
 		pos.y = clampf(pos.y, -half.y, half.y)
@@ -178,7 +198,9 @@ func step(delta: float, move: Vector2) -> void:
 	if GameState.encounter_grace <= 0.0 and inside_settlement == "":
 		for l in GameState.lords:
 			# peaceful lords only talk if you walk up to them
-			if GameState.lord_active(l) and l["pos"].distance_to(pos) < Balance.ENCOUNTER_RADIUS and (moving or GameState.at_war(l["faction"])):
+			var fighting := float(l.get("fight_until", 0.0)) > 0.0
+			var reach := Balance.ENCOUNTER_RADIUS * (2.2 if fighting else 1.0)
+			if GameState.lord_active(l) and l["pos"].distance_to(pos) < reach and (moving or GameState.at_war(l["faction"])):
 				if hud:
 					hud.open_lord(l["id"])
 				else:
@@ -222,6 +244,9 @@ func _step_bandits(delta: float) -> void:
 	if GameState.stats["battles_won"] == 0 and GameState.roster.count() <= Balance.START_PEASANTS:
 		player_safe = true
 	for b in GameState.bandits:
+		if float(b.get("held_until", 0.0)) > GameState.day:
+			b["chasing"] = false
+			continue   # busy fighting a lord
 		var bpos: Vector2 = b["pos"]
 		var dest: Vector2
 		var speed := Balance.BANDIT_WANDER_SPEED
@@ -261,8 +286,26 @@ func _step_lords(delta: float) -> void:
 		var dest: Vector2 = l["dest"]
 		var speed := 4.5
 		l["chasing"] = false
+		# mid-battle: stand and fight until it's decided (you can walk up and join)
+		if float(l.get("fight_until", 0.0)) > 0.0:
+			if GameState.day >= float(l["fight_until"]):
+				var msg := GameState.resolve_lord_fight(l)
+				if hud and msg != "" and lpos.distance_to(ppos) < 40.0:
+					hud.toast(msg, 3.0)
+			continue
 		var tgt: String = l.get("target", "")
-		if tgt != "":
+		var prey := {} if tgt != "" else _lord_prey(l)
+		if not prey.is_empty():
+			dest = prey["pos"]
+			speed = 6.0
+			if lpos.distance_to(dest) < 2.5:
+				GameState.start_lord_fight(l, {"kind": prey["kind"], "id": prey["id"]})
+				if hud and lpos.distance_to(ppos) < 30.0:
+					hud.toast("%s is fighting %s! Walk over to join in." % [l["name"], prey["name"]], 3.5)
+				continue
+		if not prey.is_empty():
+			pass
+		elif tgt != "":
 			# marching on one of your castles, then camping outside it
 			var cpos: Vector2 = WorldDefs.get_settlement(tgt)["pos"] + Vector2(0, 5.5)
 			dest = cpos
@@ -288,26 +331,22 @@ func _step_lords(delta: float) -> void:
 		if to.length() > 0.01:
 			lpos += to.normalized() * minf(speed * delta, to.length())
 		l["pos"] = lpos
-		# lords of kingdoms at war clash when they meet: the bigger army wins
-		for o in GameState.lords:
-			if o == l or not GameState.lord_active(o) or not GameState.factions_at_war(l["faction"], o["faction"]):
-				continue
-			if o["pos"].distance_to(lpos) < 2.5:
-				var win: Dictionary = l if int(l["size"]) >= int(o["size"]) else o
-				var lose: Dictionary = o if win == l else l
-				win["size"] = maxi(6, int(win["size"]) - int(lose["size"]) / 2)
-				lose["down_until"] = GameState.day + 4.0
-				lose["size"] = 8
-				if hud and lpos.distance_to(ppos) < 40.0:
-					hud.toast("%s defeats %s in battle!" % [win["name"], lose["name"]], 3.0)
-		if not GameState.lord_active(l):
-			continue
-		for b in GameState.bandits.duplicate():
-			if b.get("boss", "") == "" and int(b["size"]) < int(l["size"]) and b["pos"].distance_to(lpos) < 2.5:
-				GameState.remove_bandit(b["id"])
-				l["size"] = maxi(6, int(l["size"]) - 1)
-				if hud and lpos.distance_to(ppos) < 30.0:
-					hud.toast("%s routs a bandit gang!" % l["name"], 2.5)
+
+
+## Something nearby worth fighting: a smaller bandit gang or an enemy lord.
+func _lord_prey(l: Dictionary) -> Dictionary:
+	var lpos: Vector2 = l["pos"]
+	if GameState.at_war(l["faction"]) and lpos.distance_to(GameState.party_pos) < Balance.BANDIT_SIGHT:
+		return {}
+	for o in GameState.lords:
+		if o != l and GameState.lord_active(o) and float(o.get("fight_until", 0.0)) <= 0.0 \
+				and GameState.factions_at_war(l["faction"], o["faction"]) and o["pos"].distance_to(lpos) < 16.0:
+			return {"kind": "lord", "id": o["id"], "pos": o["pos"], "name": o["name"]}
+	for b in GameState.bandits:
+		if b.get("boss", "") == "" and float(b.get("held_until", 0.0)) <= GameState.day \
+				and int(b["size"]) < int(l["size"]) and b["pos"].distance_to(lpos) < 14.0:
+			return {"kind": "bandit", "id": b["id"], "pos": b["pos"], "name": "a bandit gang"}
+	return {}
 
 
 func _sync_lords() -> void:
@@ -326,14 +365,16 @@ func _sync_lords() -> void:
 			lb.name = "Label"
 			add_child(n)
 			lord_nodes[l["id"]] = n
-		n.visible = GameState.lord_active(l)
 		var target := Vector3(l["pos"].x, 0, l["pos"].y)
 		var dir := target - n.position
 		if dir.length() > 0.01:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.z), 0.2)
 		n.position = target
+		# big map: only draw parties near the camera (cheap culling for phones)
+		n.visible = target.distance_to(Vector3(cam.position.x, 0, cam.position.z)) < 70.0 * maxf(1.0, zoom) or GameState.day < GameState.scouted_until
+		n.visible = n.visible and GameState.lord_active(l)
 		var lbl: Label3D = n.get_node("Label")
-		lbl.text = "%s%s\n%s (%d)" % ["At war! " if GameState.at_war(l["faction"]) else "", l["name"], FactionDefs.short_name(l["faction"]), l["size"]]
+		lbl.text = "%s%s\n%s (%d)" % ["At war! " if GameState.at_war(l["faction"]) else ("⚔ Fighting! " if float(l.get("fight_until", 0.0)) > 0.0 else ""), l["name"], FactionDefs.short_name(l["faction"]), l["size"]]
 
 
 var _camp_nodes: Array = []
@@ -371,6 +412,8 @@ func _sync_bandits() -> void:
 		if dir.length() > 0.01:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.z), 0.2)
 		n.position = target
+		# big map: only draw parties near the camera (cheap culling for phones)
+		n.visible = target.distance_to(Vector3(cam.position.x, 0, cam.position.z)) < 70.0 * maxf(1.0, zoom) or GameState.day < GameState.scouted_until
 		var lbl: Label3D = n.get_node("Label")
 		var bd := WorldDefs.get_boss(b.get("boss", ""))
 		if not bd.is_empty():
@@ -387,7 +430,7 @@ func _sync_bandits() -> void:
 
 
 func set_zoom(z: float) -> void:
-	zoom = clampf(z, 0.6, 1.8)
+	zoom = clampf(z, 0.6, 2.6)   # zoom out further on the big map
 
 
 func _update_camera(delta: float) -> void:
