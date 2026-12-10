@@ -66,7 +66,7 @@ static func open(parent: Control) -> void:
 		for c in list.get_children():
 			c.queue_free()
 		var h := GameState.hero
-		header.text = "You: level %d (%d/%d EXP), %d HP, %d damage.   Gold %d" % [h["level"], h["xp"], Balance.hero_xp_to_next(h["level"]), GameState.hero_max_hp(), GameState.hero_damage(), GameState.gold]
+		header.text = "You: level %d (%d/%d EXP), %d HP, %d damage.   Gold %d   Wages %dg a day" % [h["level"], h["xp"], Balance.hero_xp_to_next(h["level"]), GameState.hero_max_hp(), GameState.hero_damage(), GameState.gold, GameState.daily_wages()]
 		if GameState.roster.count() == 0:
 			list.add_child(UITheme.label("No soldiers yet. Visit a town or village to recruit peasants!", 22))
 		var ready_types := {}

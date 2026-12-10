@@ -294,8 +294,30 @@ func _check_boss_spawn() -> void:
 	boss_appeared.emit(nb)
 
 
+## Soldiers want paying every day (tier 1 = half a gold, tier 3 = 1.5).
+func daily_wages() -> int:
+	var w := 0.0
+	for s in roster.soldiers:
+		w += Balance.WAGE_PER_TIER * int(TroopDefs.get_def(s["type"])["tier"])
+	return int(round(w))
+
+
+func _pay_wages() -> void:
+	var w := daily_wages()
+	if gold >= w:
+		gold -= w
+		return
+	gold = 0
+	# unpaid soldiers grumble, and one walks off
+	if roster.count() > 0:
+		var s: Dictionary = roster.soldiers[rng.randi() % roster.count()]
+		roster.remove(int(s["id"]))
+		world_news.emit("%s left: no gold for wages! Win battles or sell gear." % s["name"])
+
+
 func _on_new_day() -> void:
 	_merc_day()
+	_pay_wages()
 	_castle_threats()
 	for s in WorldDefs.SETTLEMENTS:
 		if s["kind"] != "castle":

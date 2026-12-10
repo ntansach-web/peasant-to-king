@@ -31,6 +31,7 @@ const WOUNDED_SURVIVE_CHANCE_LOSS := 0.2
 const DEFEAT_GOLD_LOSS := 0.2
 const DEFEAT_ESCAPE_CHANCE := 0.4    # downed soldiers who slip away after a loss
 const DEFEAT_CAPTURE_CHANCE := 0.15  # taken by bandits; freed by your next win
+const WAGE_PER_TIER := 0.5          # daily pay per soldier per tier (gold sink)
 const GEAR_DROP_CHANCE := 0.25      # + 1% per bandit; bosses always drop
 const ROUT_FRACTION := 0.25          # bandits flee when this fraction remains
 
@@ -42,7 +43,8 @@ const HERO_XP_PER_WIN := 30
 
 
 static func hero_xp_to_next(level: int) -> int:
-	return 60 + level * 40
+	# steeper later on: ~lv5 by Runt Rick (30 min), captain look (lv8) around 2-3 h
+	return 60 + level * 30 + level * level * 12
 
 
 ## Bandit parties grow as days pass, so armies get bigger over time.

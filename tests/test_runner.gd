@@ -18,7 +18,7 @@ func _ready() -> void:
 		"test_hero_auto_attacks", "test_archers_shoot", "test_order_follow", "test_order_defend",
 		"test_order_retreat", "test_order_charge", "test_battle_size_cap_and_reinforcements",
 		"test_bandits_rout", "test_group_orders_and_modes", "test_formation_blocks",
-		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_skills", "test_more_bandits", "test_siege", "test_castle_defence", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
+		"test_big_battle_performance", "test_skirmish_config", "test_playtest_fixes", "test_points_of_interest", "test_troop_tree", "test_soft_defeat", "test_wages", "test_skills", "test_more_bandits", "test_siege", "test_castle_defence", "test_lords_and_war", "test_mercenary", "test_tutorial", "test_save_robustness", "test_pacing", "test_hero_gear", "test_bosses", "test_boss_battles", "test_auto_battle_size", "test_first_ten_minutes", "test_sfx_generated", "test_music_and_auto", "test_apply_victory", "test_apply_defeat", "test_map_bandit_chase_and_encounter",
 		"test_map_enter_town_opens_menu", "test_full_loop_scene_switching",
 	]
 	for t in tests:
@@ -464,6 +464,18 @@ func test_playtest_fixes() -> void:
 	b.free()
 
 
+func test_wages() -> void:
+	GameState.roster.add("royal_guard", 4)
+	check(GameState.daily_wages() == 8, "soldiers cost wages by tier (%d)" % GameState.daily_wages())
+	GameState.gold = 100
+	GameState.advance_time(1.0)
+	check(GameState.gold == 92, "wages are paid each day")
+	GameState.gold = 0
+	var n := GameState.roster.count()
+	GameState.advance_time(1.0)
+	check(GameState.roster.count() == n - 1, "with no gold, a soldier walks off")
+
+
 func test_skills() -> void:
 	check(GameState.skill_points() == 0, "no skill points at level 1")
 	GameState.hero["level"] = 6
@@ -530,7 +542,7 @@ func test_siege() -> void:
 	check(GameState.owner_of("thornwall") == "player" and sum.get("castle", "") != "", "the castle is yours after the siege")
 	var g := GameState.gold
 	GameState.advance_time(1.0)
-	check(GameState.gold >= g + Balance.CASTLE_INCOME, "your castle pays you every day")
+	check(GameState.gold >= g + Balance.CASTLE_INCOME - GameState.daily_wages(), "your castle pays you every day")
 	GameState.save_game(TEST_SAVE)
 	GameState.new_game()
 	GameState.load_game(TEST_SAVE)
@@ -569,7 +581,7 @@ func test_mercenary() -> void:
 	check(not GameState.take_contract("sunwhistle"), "only one contract at a time")
 	var g := GameState.gold
 	GameState.advance_time(1.0)
-	check(GameState.gold >= g + GameState.merc_wage() - 1, "mercenaries get paid every day")
+	check(GameState.gold >= g + GameState.merc_wage() - GameState.daily_wages() - 1, "mercenaries get paid every day")
 	GameState.pending_battle = {"lord_id": "l_hex", "enemy_name": "x"}
 	var sum := GameState.apply_battle_result({"outcome": "victory", "fallen": [], "deployed": [], "kills": {}, "enemy_killed": 12, "enemy_beaten": 12, "enemy_total": 12})
 	check(sum.get("bounty", 0) > 0, "beating an enemy lord pays a bounty")
